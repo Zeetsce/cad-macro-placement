@@ -4,7 +4,7 @@ C++17 / CMake 3.20+ / MSVC, GCC, Clang
 
 Двумерное размещение прямоугольных макроблоков на кристалле с использованием представления Sequence Pair и генетического алгоритма.
 
-[Руководство пользователя](docs/USER_GUIDE.md)
+[Руководство пользователя](docs/USER_GUIDE.md) | [Интерактивный интерфейс (TUI)](docs/TUI_GUIDE.md)
 
 ---
 
@@ -14,8 +14,14 @@ C++17 / CMake 3.20+ / MSVC, GCC, Clang
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -GNinja
 cmake --build build --config Release
 
+# Запуск интерактивного интерфейса (если не передавать аргументы)
+.\build\ga_sp_topology.exe
+
+# Либо запуск в пакетном CLI-режиме с параметрами
 .\build\ga_sp_topology.exe --input data/sample_team1.json --output output.json --svg placement.svg
 ```
+
+При запуске без аргументов в интерактивном терминале Windows открывается встроенный TUI-интерфейс (подробнее в [описании TUI](docs/TUI_GUIDE.md)).
 
 ---
 
