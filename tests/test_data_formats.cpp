@@ -17,28 +17,17 @@
 #include "core/QualityMetrics.hpp"
 #include "verifier/VerificationReport.hpp"
 
-/**
- * @brief Валидация типов данных и значений по умолчанию структур ядра и верификатора.
- *
- * @return int EXIT_SUCCESS при успешной проверке, EXIT_FAILURE при обнаружении несоответствий.
- *
- * @pre Заголовочные файлы включают все контракты ядра (include/core/) и верификатора (include/verifier/).
- * @post Проверены дефолтные значения, корректность типов, буферы Scratchpad и агрегаты данных.
- *
- * @note Time complexity: O(1)
- * @note Space complexity: O(1)
- */
 int main() {
     std::cout << "[RUN] Running test_data_formats..." << std::endl;
 
-    // Входной контракт: ChipSpec
+    // 1. Входной контракт: ChipSpec
     core::ChipSpec chip;
     if (chip.width != 0.0 || chip.height != 0.0 || chip.grid_size != 1.0 || chip.rotation_allowed) {
         std::cerr << "[FAIL] ChipSpec default values mismatch!" << std::endl;
         return EXIT_FAILURE;
     }
 
-    // Входной контракт: BlockData
+    // 2. Входной контракт: BlockData
     core::BlockData block;
     block.id = 0;
     block.width = 100.0;
@@ -50,7 +39,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Входной контракт: NetData
+    // 3. Входной контракт: NetData
     core::NetData net;
     net.id = 1;
     net.connected_block_ids = {0, 1, 2};
@@ -59,7 +48,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Входной контракт: GAConfig
+    // 4. Входной контракт: GAConfig
     core::GAConfig ga;
     if (ga.population_size != 50 || ga.generations != 100 || ga.tournament_size != 3 ||
         ga.elit_count != 2 || std::abs(ga.crossover_prob - 0.8) > 1e-9 ||
@@ -71,7 +60,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Консолидированный InputContext
+    // 5. Консолидированный InputContext
     core::InputContext context;
     context.chip = chip;
     context.blocks.push_back(block);
@@ -85,7 +74,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Runtime: Individual
+    // 6. Runtime: Individual
     core::Individual ind;
     ind.gamma_plus = {0, 1};
     ind.gamma_minus = {1, 0};
@@ -95,7 +84,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    //  Runtime: EvaluationScratchpad
+    // 7. Runtime: EvaluationScratchpad
     core::EvaluationScratchpad pad;
     const size_t kBlockCount = 100;
     pad.resize(kBlockCount);
@@ -107,7 +96,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    //  Runtime: PopulationState
+    // 8. Runtime: PopulationState
     core::PopulationState pop;
     pop.current_generation = 0;
     pop.individuals.push_back(ind);
@@ -117,7 +106,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    // Выходной контракт: PlacedBlock, QualityMetrics, ExecutionStats
+    // 9. Выходной контракт: PlacedBlock, QualityMetrics, ExecutionStats
     core::PlacedBlock placed;
     placed.block_id = 0;
     placed.x = 10.0;
@@ -142,7 +131,7 @@ int main() {
     stats.total_generations = 100;
     stats.convergence_generation = 45;
 
-    // Верификатор: VerificationReport и PlacementResult
+    // 10. Верификатор: VerificationReport и PlacementResult
     verifier::VerificationReport report;
     report.is_valid = true;
     report.hpwl_matches = true;

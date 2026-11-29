@@ -89,7 +89,7 @@ static bool test_death_penalty_barrier() {
     context.ga_config.hpwl_weight = 0.5;
     context.ga_config.area_weight = 0.5;
 
-    // Допустимое размещение
+    // 1. Допустимое размещение
     core::Individual feasible_ind;
     core::EvaluationScratchpad feasible_pad;
     feasible_pad.resize(1);
@@ -104,7 +104,7 @@ static bool test_death_penalty_barrier() {
         return false;
     }
 
-    // Недопустимое размещение (выход за границу чипа на 10 мкм: 950 + 100 = 1050 > 1000)
+    // 2. Недопустимое размещение (выход за границу чипа на 10 мкм: 950 + 100 = 1050 > 1000)
     core::Individual infeasible_ind;
     core::EvaluationScratchpad infeasible_pad;
     infeasible_pad.resize(1);
@@ -118,7 +118,7 @@ static bool test_death_penalty_barrier() {
         return false;
     }
 
-    // Проверка барьера: Cost >= 10 000
+    // Проверка барьера Death Penalty: Cost >= 10 000
     if (infeasible_cost < core::StandardCostEvaluator::kBarrierPenalty) {
         std::cerr << "[FAIL] Death penalty barrier violation: cost " << infeasible_cost << " < 10000.0" << std::endl;
         return false;

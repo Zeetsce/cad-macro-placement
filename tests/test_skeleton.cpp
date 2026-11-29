@@ -4,25 +4,14 @@
 
 #include "nlohmann/json.hpp"
 
-/**
- * @brief Тестирование базовых возможностей C++17 и доступности nlohmann/json.
- *
- * @return int Код завершения теста: EXIT_SUCCESS в случае успеха, EXIT_FAILURE при ошибке.
- *
- * @pre Библиотека nlohmann/json корректно подключена в CMake.
- * @post Проверены базовая сериализация и десериализация JSON-объекта.
- *
- * @note Time complexity: O(1)
- * @note Space complexity: O(1)
- */
 int main() {
     std::cout << "[RUN] Running test_skeleton..." << std::endl;
 
     // Проверка создания и сериализации nlohmann::json
     nlohmann::json test_doc;
-    test_doc["project"] = "cad_macro_placement";
-    test_doc["version"] = 1;
-    test_doc["status"] = "ok";
+    test_doc["project"] = "ga_sp_topology";
+    test_doc["stage"] = 0;
+    test_doc["status"] = "skeleton_ok";
     test_doc["blocks"] = nlohmann::json::array({1, 2, 3});
 
     const std::string serialized = test_doc.dump();
@@ -35,13 +24,13 @@ int main() {
     try {
         const auto parsed_doc = nlohmann::json::parse(serialized);
 
-        if (!parsed_doc.contains("project") || parsed_doc["project"] != "cad_macro_placement") {
+        if (!parsed_doc.contains("project") || parsed_doc["project"] != "ga_sp_topology") {
             std::cerr << "[FAIL] Field 'project' mismatch or missing!" << std::endl;
             return EXIT_FAILURE;
         }
 
-        if (!parsed_doc.contains("version") || parsed_doc["version"] != 1) {
-            std::cerr << "[FAIL] Field 'version' mismatch or missing!" << std::endl;
+        if (!parsed_doc.contains("stage") || parsed_doc["stage"] != 0) {
+            std::cerr << "[FAIL] Field 'stage' mismatch or missing!" << std::endl;
             return EXIT_FAILURE;
         }
 

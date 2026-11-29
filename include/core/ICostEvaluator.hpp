@@ -6,20 +6,11 @@
 
 namespace core {
 
-/**
- * @brief Интерфейс вычисления функции стоимости
- */
+// Интерфейс оценки целевой функции
 class ICostEvaluator {
 public:
     virtual ~ICostEvaluator() = default;
 
-    /**
-     * @brief Расчет фитнеса особи по координатам из буфера
-     * @param individual Особь
-     * @param context Данные схемы
-     * @param scratchpad Буфер с координатами
-     * @return Значение функции стоимости
-     */
     virtual double evaluate(
         Individual& individual,
         const InputContext& context,

@@ -41,6 +41,31 @@ static bool test_valid_layout() {
         return false;
     }
 
+    // Проверка нулевого размера кристалла, нулевой сетки и NaN-координат
+    core::InputContext zero_chip = context;
+    zero_chip.chip.width = 0.0;
+    if (verifier.verify(zero_chip, blocks, expected_hpwl).is_valid ||
+        verifier.is_geometrically_valid(zero_chip, blocks)) {
+        std::cerr << "[FAIL] Zero chip width was reported as valid!" << std::endl;
+        return false;
+    }
+
+    core::InputContext zero_grid = context;
+    zero_grid.chip.grid_size = 0.0;
+    if (verifier.verify(zero_grid, blocks, expected_hpwl).is_valid ||
+        verifier.is_geometrically_valid(zero_grid, blocks)) {
+        std::cerr << "[FAIL] Zero grid size was reported as valid!" << std::endl;
+        return false;
+    }
+
+    auto nan_blocks = blocks;
+    nan_blocks[0].x = std::numeric_limits<double>::quiet_NaN();
+    if (verifier.verify(context, nan_blocks, expected_hpwl).is_valid ||
+        verifier.is_geometrically_valid(context, nan_blocks)) {
+        std::cerr << "[FAIL] NaN coordinate was reported as valid!" << std::endl;
+        return false;
+    }
+
     return true;
 }
 

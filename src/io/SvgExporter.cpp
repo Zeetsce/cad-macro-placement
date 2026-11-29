@@ -1,5 +1,6 @@
 #include "io/SvgExporter.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -8,11 +9,21 @@
 
 namespace io {
 
-static const std::vector<std::string> kBlockColors = {
-    "#4A90E2", "#50E3C2", "#F5A623", "#E94E77",
-    "#BD10E0", "#9013FE", "#7ED321", "#F8E71C",
-    "#D0021B", "#417505", "#4A4A4A", "#1B809E"
-};
+static std::string escape_xml(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (char c : input) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&apos;"; break;
+            default: out += c; break;
+        }
+    }
+    return out;
+}
 
 void SvgExporter::export_to_svg(
     const std::string& filepath,
@@ -33,6 +44,9 @@ std::string SvgExporter::generate_svg_string(
 
     const double chip_w = context.chip.width;
     const double chip_h = context.chip.height;
+    if (!std::isfinite(chip_w) || chip_w <= 0.0 || !std::isfinite(chip_h) || chip_h <= 0.0) {
+        throw std::runtime_error("Cannot export SVG: chip_width and chip_height must be positive finite numbers");
+    }
     const double margin = 60.0;
     const double total_w = chip_w + 2.0 * margin;
     const double total_h = chip_h + 2.0 * margin + 40.0; // Дополнительное место для легенды сверху
@@ -51,10 +65,10 @@ std::string SvgExporter::generate_svg_string(
         << "  <style>\n"
         << "    .title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 16px; font-weight: bold; fill: #1a1a1a; }\n"
         << "    .subtitle { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; fill: #555; }\n"
-        << "    .chip-border { fill: #fdfdfd; stroke: #222; stroke-width: 2.5; }\n"
-        << "    .block-rect { stroke: #2c3e50; stroke-width: 1.5; rx: 4; fill-opacity: 0.85; }\n"
+        << "    .chip-border { fill: #ffffff; stroke: #111111; stroke-width: 3.0; }\n"
+        << "    .block-rect { fill: #e8eff7; stroke: #1a252f; stroke-width: 2.5; rx: 3; fill-opacity: 0.92; }\n"
         << "    .block-label { font-family: 'Consolas', monospace; font-size: 11px; font-weight: bold; fill: #111; text-anchor: middle; }\n"
-        << "    .net-line { stroke: #e74c3c; stroke-width: 1.5; stroke-dasharray: 4,4; stroke-opacity: 0.6; }\n"
+        << "    .net-line { stroke: #e63946; stroke-width: 2.2; stroke-opacity: 0.9; stroke-linecap: round; }\n"
         << "  </style>\n"
         << "</defs>\n\n";
 
@@ -79,12 +93,26 @@ std::string SvgExporter::generate_svg_string(
         << "width=\"" << chip_w << "\" height=\"" << chip_h << "\" "
         << "class=\"chip-border\"/>\n\n";
 
-    // Отрисовка гиперребер (Nets) - линии связей между геометрическими центрами
+    // Отрисовка размещенных макроблоков (одноцветные с четкими границами)
+    svg << "<!-- Размещенные макроблоки -->\n";
+    for (size_t idx = 0; idx < result.blocks.size(); ++idx) {
+        const auto& b = result.blocks[idx];
+        const double bx = origin_x + b.x;
+        const double by = origin_y + (chip_h - (b.y + b.height)); // Инверсия Y для SVG
+
+        svg << "<g id=\"block_" << b.block_id << "\">\n";
+        svg << "  <rect x=\"" << bx << "\" y=\"" << by << "\" "
+            << "width=\"" << b.width << "\" height=\"" << b.height << "\" "
+            << "class=\"block-rect\"/>\n";
+        svg << "</g>\n";
+    }
+    svg << "\n";
+
+    // Отрисовка гиперребер (Nets) поверх блоков для хорошей видимости
     svg << "<!-- Электрические цепи (межсоединения) -->\n";
     for (const auto& net : context.nets) {
         if (net.connected_block_ids.size() <= 1) continue;
 
-        // Связываем последовательно или через звездный центр
         for (size_t i = 0; i < net.connected_block_ids.size(); ++i) {
             for (size_t j = i + 1; j < net.connected_block_ids.size(); ++j) {
                 const int bid_a = net.connected_block_ids[i];
@@ -112,29 +140,21 @@ std::string SvgExporter::generate_svg_string(
     }
     svg << "\n";
 
-    // Отрисовка размещенных макроблоков
-    svg << "<!-- Размещенные макроблоки -->\n";
+    // Текстовые метки поверх линий
+    svg << "<!-- Метки блоков -->\n";
     for (size_t idx = 0; idx < result.blocks.size(); ++idx) {
         const auto& b = result.blocks[idx];
         const double bx = origin_x + b.x;
-        const double by = origin_y + (chip_h - (b.y + b.height)); // Инверсия Y для SVG
-
-        const std::string color = kBlockColors[idx % kBlockColors.size()];
-        const std::string name = (b.block_id >= 0 && static_cast<size_t>(b.block_id) < context.index_to_block_name.size())
+        const double by = origin_y + (chip_h - (b.y + b.height));
+        const std::string raw_name = (b.block_id >= 0 && static_cast<size_t>(b.block_id) < context.index_to_block_name.size())
             ? context.index_to_block_name[static_cast<size_t>(b.block_id)]
             : std::to_string(b.block_id);
+        const std::string name = escape_xml(raw_name);
 
-        svg << "<g id=\"block_" << b.block_id << "\">\n";
-        svg << "  <rect x=\"" << bx << "\" y=\"" << by << "\" "
-            << "width=\"" << b.width << "\" height=\"" << b.height << "\" "
-            << "fill=\"" << color << "\" class=\"block-rect\"/>\n";
-
-        // Текстовая метка внутри блока
         const double text_x = bx + (b.width / 2.0);
         const double text_y = by + (b.height / 2.0) + 4.0;
-        svg << "  <text x=\"" << text_x << "\" y=\"" << text_y << "\" class=\"block-label\">"
+        svg << "<text x=\"" << text_x << "\" y=\"" << text_y << "\" class=\"block-label\">"
             << name << (b.is_rotated ? " (R)" : "") << "</text>\n";
-        svg << "</g>\n";
     }
 
     svg << "</svg>\n";

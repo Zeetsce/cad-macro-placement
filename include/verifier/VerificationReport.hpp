@@ -17,9 +17,7 @@ struct BoundaryViolation {
     double overflow_y = 0.0;
 };
 
-/**
- * @brief Отчет проверки топологии
- */
+// Отчет проверки размещения
 struct VerificationReport {
     bool is_valid = false;
     std::vector<OverlapViolation> overlaps;

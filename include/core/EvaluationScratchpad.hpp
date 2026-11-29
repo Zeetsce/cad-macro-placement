@@ -1,27 +1,23 @@
 #pragma once
 
-#include <vector>
 #include <cstddef>
+#include <vector>
 
 namespace core {
 
-/**
- * @brief Предвыделенный плоский буфер для декодирования и оценки без динамических аллокаций
- * @note Выделяется 1 экземпляр на рабочий поток
- */
+// Предвыделенный буфер для декодирования и оценки без аллокаций в цикле поколений
 struct EvaluationScratchpad {
-    std::vector<double> x; // Координаты x левых нижних углов
-    std::vector<double> y; // Координаты y левых нижних углов
-    std::vector<double> w; // Фактические ширины с учётом поворота
-    std::vector<double> h; // Фактические высоты с учётом поворота
+    std::vector<double> x;
+    std::vector<double> y;
+    std::vector<double> w;
+    std::vector<double> h;
 
-    std::vector<double> center_x; // Предвычисленные центры
-    std::vector<double> center_y; // Предвычисленные центры
+    std::vector<double> center_x;
+    std::vector<double> center_y;
 
-    // Вспомогательные буферы
-    std::vector<int> position_in_plus;  // Индекс блока в g+
-    std::vector<int> position_in_minus; // Индекс блока в g-
-    std::vector<double> length_buffer;  // Динамическое программирование длиннейшего пути
+    std::vector<int> position_in_plus;
+    std::vector<int> position_in_minus;
+    std::vector<double> length_buffer;
 
     void resize(size_t block_count) {
         x.resize(block_count);

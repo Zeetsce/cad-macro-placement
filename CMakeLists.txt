@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Строгие флаги компилятора согласно AGENTS.md (DoD: Zero Warnings)
+# Строгие флаги компилятора
 if(MSVC)
     add_compile_options(/W4 /WX /permissive-)
 else()
@@ -34,11 +34,17 @@ FetchContent_MakeAvailable(nlohmann_json)
 # Исполняемый файл САПР
 add_executable(ga_sp_topology
     src/main.cpp
+    src/cli/AppOptions.cpp
+    src/cli/RunnerPipeline.cpp
+    src/cli/InteractiveTui.cpp
 )
-target_include_directories(ga_sp_topology PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(ga_sp_topology PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
 target_link_libraries(ga_sp_topology PRIVATE core_lib io_lib verifier_lib)
 if(WIN32)
-    target_link_libraries(ga_sp_topology PRIVATE psapi)
+    target_link_libraries(ga_sp_topology PRIVATE psapi comdlg32 ole32 shell32 uuid)
 endif()
 
 # Тестовая инфраструктура (CTest)
@@ -123,3 +129,14 @@ target_link_libraries(test_ga_engine PRIVATE core_lib io_lib verifier_lib)
 
 add_test(NAME test_ga_engine COMMAND test_ga_engine)
 set_tests_properties(test_ga_engine PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_cli_options
+    tests/test_cli_options.cpp
+    src/cli/AppOptions.cpp
+)
+target_include_directories(test_cli_options PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+add_test(NAME test_cli_options COMMAND test_cli_options)

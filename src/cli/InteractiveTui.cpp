@@ -1,0 +1,590 @@
+#include "cli/InteractiveTui.hpp"
+#include "cli/RunnerPipeline.hpp"
+
+#ifdef _WIN32
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
+#include <windows.h>
+#include <commdlg.h>
+#include <conio.h>
+#include <io.h>
+#include <shobjidl.h>
+#include <stdio.h>
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+namespace cli {
+
+namespace {
+
+constexpr const char* RESET  = "\x1b[0m";
+constexpr const char* BOLD   = "\x1b[1m";
+constexpr const char* DIM    = "\x1b[38;2;100;116;139m";
+constexpr const char* TEXT   = "\x1b[38;2;226;232;240m";
+constexpr const char* MUTED  = "\x1b[38;2;148;163;184m";
+constexpr const char* ACCENT = "\x1b[38;2;56;189;248m";
+constexpr const char* GREEN  = "\x1b[38;2;74;222;128m";
+constexpr const char* RED    = "\x1b[38;2;248;113;113m";
+constexpr const char* BORDER = "\x1b[38;2;51;65;85m";
+constexpr const char* BG_SEL = "\x1b[48;2;30;41;59m";
+
+std::string wide_to_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int size = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return {};
+    std::string out(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), &out[0], size, nullptr, nullptr);
+    return out;
+}
+
+std::string truncate_left(const std::string& s, size_t max_len) {
+    if (s.size() <= max_len) return s;
+    if (max_len <= 3) return s.substr(s.size() - max_len);
+    return "..." + s.substr(s.size() - (max_len - 3));
+}
+
+bool pick_json_file(std::string& out_path) {
+    wchar_t buffer[MAX_PATH] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFilter = L"JSON Design Files (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = buffer;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Select Input Design (JSON)";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn)) {
+        out_path = wide_to_utf8(buffer);
+        return true;
+    }
+    return false;
+}
+
+bool pick_folder(std::string& out_dir) {
+    IFileOpenDialog* dialog = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dialog));
+    if (FAILED(hr) || !dialog) return false;
+
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST);
+    dialog->SetTitle(L"Select Output Directory");
+
+    bool picked = false;
+    if (SUCCEEDED(dialog->Show(nullptr))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+            PWSTR psz_path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &psz_path)) && psz_path) {
+                out_dir = wide_to_utf8(psz_path);
+                CoTaskMemFree(psz_path);
+                picked = true;
+            }
+            item->Release();
+        }
+    }
+    dialog->Release();
+    return picked;
+}
+
+std::string get_output_dir_display(const AppOptions& opts) {
+    std::filesystem::path p = std::filesystem::u8path(opts.output_file);
+    auto parent = p.parent_path();
+    return parent.empty() ? std::string(".") : parent.u8string();
+}
+
+void set_output_dir(AppOptions& opts, const std::string& dir) {
+    std::filesystem::path d = std::filesystem::u8path(dir);
+    std::filesystem::path out_name = std::filesystem::u8path(opts.output_file).filename();
+    if (out_name.empty()) out_name = "output.json";
+    opts.output_file = (d / out_name).u8string();
+
+    std::filesystem::path svg_name = opts.svg_file.empty()
+        ? std::filesystem::path("placement.svg")
+        : std::filesystem::u8path(opts.svg_file).filename();
+    if (svg_name.empty()) svg_name = "placement.svg";
+    opts.svg_file = (d / svg_name).u8string();
+}
+
+class ConsoleGuard {
+public:
+    ConsoleGuard() {
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleCP(CP_UTF8);
+        h_out_ = GetStdHandle(STD_OUTPUT_HANDLE);
+        GetConsoleMode(h_out_, &orig_mode_);
+        SetConsoleMode(h_out_, orig_mode_ | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        std::cout << "\x1b[?1049h\x1b[?25l" << std::flush;
+    }
+    ~ConsoleGuard() {
+        std::cout << "\x1b[?25h\x1b[?1049l" << RESET << std::flush;
+        SetConsoleMode(h_out_, orig_mode_);
+        CoUninitialize();
+    }
+    ConsoleGuard(const ConsoleGuard&) = delete;
+    ConsoleGuard& operator=(const ConsoleGuard&) = delete;
+private:
+    HANDLE h_out_{};
+    DWORD orig_mode_{};
+};
+
+enum class Screen { Main, Advanced };
+
+struct TuiState {
+    Screen screen = Screen::Main;
+    int main_sel = 0; // 0..5
+    int adv_sel = 0;  // 0..13
+
+    bool running = false;
+    int prog_gen = 0;
+    int prog_total = 0;
+    double prog_cost = 0.0;
+    double prog_hpwl = 0.0;
+
+    bool has_result = false;
+    bool has_error = false;
+    std::string error_text;
+    PipelineSummary summary;
+    std::string status_note = "Ready";
+};
+
+void draw_card_row(std::ostringstream& out, int width, bool active,
+                   const std::string& label, const std::string& value,
+                   bool is_action = false, bool accent_value = false) {
+    out << BORDER << "  │" << RESET;
+    if (active) out << BG_SEL;
+
+    out << (active ? (std::string(ACCENT) + " ▸ ") : "   ");
+    if (is_action) {
+        out << (active ? BOLD : "") << ACCENT << label << RESET;
+        if (active) out << BG_SEL;
+        int pad = width - 3 - static_cast<int>(label.size());
+        if (pad > 0) out << std::string(static_cast<size_t>(pad), ' ');
+    } else {
+        out << (active ? TEXT : MUTED) << std::left << std::setw(22) << label;
+        const std::string val_disp = truncate_left(value, static_cast<size_t>(width - 26));
+        out << (active || accent_value ? ACCENT : TEXT)
+            << std::left << std::setw(width - 25) << val_disp;
+    }
+    out << RESET << BORDER << "│\n" << RESET;
+}
+
+void draw_border_top(std::ostringstream& out, int width) {
+    out << BORDER << "  ╭";
+    for (int i = 0; i < width; ++i) out << "─";
+    out << "╮\n" << RESET;
+}
+
+void draw_border_sep(std::ostringstream& out, int width) {
+    out << BORDER << "  ├";
+    for (int i = 0; i < width; ++i) out << "─";
+    out << "┤\n" << RESET;
+}
+
+void draw_border_bot(std::ostringstream& out, int width) {
+    out << BORDER << "  ╰";
+    for (int i = 0; i < width; ++i) out << "─";
+    out << "╯\n" << RESET;
+}
+
+template <typename T>
+std::string opt_to_str(const std::optional<T>& opt) {
+    if (!opt.has_value()) return "auto (from JSON)";
+    std::ostringstream oss;
+    oss << *opt;
+    return oss.str();
+}
+
+void render_main(std::ostringstream& out, const AppOptions& opts, const TuiState& st) {
+    constexpr int W = 70;
+    draw_border_top(out, W);
+    draw_card_row(out, W, st.main_sel == 0, "Input design", opts.input_file);
+    draw_card_row(out, W, st.main_sel == 1, "Output folder", get_output_dir_display(opts));
+    draw_card_row(out, W, st.main_sel == 2, "Random seed", std::to_string(opts.seed));
+    draw_card_row(out, W, st.main_sel == 3, "Export SVG",
+                  opts.no_svg ? "[ ] disabled" : ("[x] " + std::filesystem::u8path(opts.svg_file).filename().u8string()));
+    draw_card_row(out, W, st.main_sel == 4, "Advanced (GA & Debug)", "configure overrides ▸");
+    draw_border_sep(out, W);
+    draw_card_row(out, W, st.main_sel == 5, st.running ? "Running placement..." : "Run placement", "", true);
+    draw_border_bot(out, W);
+
+    if (st.running) {
+        const int pct = (st.prog_total > 0) ? (st.prog_gen * 100) / st.prog_total : 0;
+        const int filled = (pct * 34) / 100;
+        out << "\n  " << ACCENT << "[";
+        for (int i = 0; i < 34; ++i) out << (i < filled ? "█" : "░");
+        out << "] " << TEXT << std::setw(3) << pct << "%  "
+            << DIM << "gen " << st.prog_gen << "/" << st.prog_total
+            << "  hpwl: " << std::fixed << std::setprecision(1) << st.prog_hpwl << RESET << "\n";
+    } else if (st.has_error) {
+        out << "\n";
+        draw_border_top(out, W);
+        out << BORDER << "  │ " << RESET << RED << "● ERROR  " << RESET
+            << TEXT << truncate_left(st.error_text, W - 12) << BORDER << "\n" << RESET;
+        draw_border_bot(out, W);
+    } else if (st.has_result) {
+        out << "\n";
+        draw_border_top(out, W);
+        std::ostringstream line1;
+        line1 << std::fixed << std::setprecision(2)
+              << "Time: " << st.summary.result.stats.elapsed_time_ms << "ms"
+              << "  Area: " << st.summary.result.metrics.total_area
+              << "  HPWL: " << st.summary.result.metrics.total_hpwl
+              << "  Dens: " << (st.summary.result.metrics.chip_utilization * 100.0) << "%";
+        out << BORDER << "  │ " << RESET << GREEN << "● VERIFIED  " << RESET
+            << TEXT << std::left << std::setw(W - 13) << line1.str() << BORDER << "│\n" << RESET;
+
+        std::string cmd_preview = truncate_left(format_equivalent_cli(opts), W - 7);
+        out << BORDER << "  │ " << RESET << DIM << "CLI: " << MUTED
+            << std::left << std::setw(W - 6) << cmd_preview << BORDER << "│\n" << RESET;
+        draw_border_bot(out, W);
+    }
+
+    out << "\n  " << DIM << "Status: " << MUTED << st.status_note << RESET << "\n";
+    out << "  " << DIM << "↑/↓" << MUTED << " navigate   "
+        << DIM << "enter" << MUTED << " select / run   "
+        << DIM << "space" << MUTED << " toggle   "
+        << (st.has_result && st.summary.svg_written ? (std::string(DIM) + "o" + MUTED + " open svg   ") : "")
+        << DIM << "q" << MUTED << " quit" << RESET << "\n";
+}
+
+void render_advanced(std::ostringstream& out, const AppOptions& opts, const TuiState& st) {
+    constexpr int W = 70;
+    auto sel_str = [&]() -> std::string {
+        if (!opts.selection) return "auto (from JSON)";
+        return *opts.selection == core::SelectionMethod::ROULETTE ? "roulette" : "tournament";
+    };
+    auto cross_str = [&]() -> std::string {
+        if (!opts.crossover) return "auto (from JSON)";
+        return *opts.crossover == core::CrossoverType::PARTIALLY_MAPPED_CROSSOVER ? "pmx" : "ox";
+    };
+    auto rot_str = [&]() -> std::string {
+        if (!opts.rotation_allowed) return "auto (from JSON)";
+        return *opts.rotation_allowed ? "true" : "false";
+    };
+    auto thr_str = [&]() -> std::string {
+        return opts.threads == 0 ? "auto (OpenMP default)" : std::to_string(opts.threads);
+    };
+
+    draw_border_top(out, W);
+    draw_card_row(out, W, st.adv_sel == 0,  "Population size",  opt_to_str(opts.population_size));
+    draw_card_row(out, W, st.adv_sel == 1,  "Generations",      opt_to_str(opts.generations));
+    draw_card_row(out, W, st.adv_sel == 2,  "Tournament size",  opt_to_str(opts.tournament_size));
+    draw_card_row(out, W, st.adv_sel == 3,  "Elit count",       opt_to_str(opts.elit_count));
+    draw_card_row(out, W, st.adv_sel == 4,  "Crossover prob",   opt_to_str(opts.crossover_prob));
+    draw_card_row(out, W, st.adv_sel == 5,  "Mutation prob",    opt_to_str(opts.mutation_prob));
+    draw_card_row(out, W, st.adv_sel == 6,  "HPWL weight",      opt_to_str(opts.hpwl_weight));
+    draw_card_row(out, W, st.adv_sel == 7,  "Area weight",      opt_to_str(opts.area_weight));
+    draw_card_row(out, W, st.adv_sel == 8,  "Selection method", sel_str());
+    draw_card_row(out, W, st.adv_sel == 9,  "Crossover type",   cross_str());
+    draw_card_row(out, W, st.adv_sel == 10, "Rotation allowed", rot_str());
+    draw_card_row(out, W, st.adv_sel == 11, "OpenMP threads",   thr_str());
+    draw_card_row(out, W, st.adv_sel == 12, "Dump history CSV", opts.dump_history_csv.empty() ? "disabled" : opts.dump_history_csv);
+    draw_border_sep(out, W);
+    draw_card_row(out, W, st.adv_sel == 13, "◂ Back to main menu", "", true);
+    draw_border_bot(out, W);
+
+    out << "\n  " << DIM << "Status: " << MUTED << st.status_note << RESET << "\n";
+    out << "  " << DIM << "↑/↓" << MUTED << " navigate   "
+        << DIM << "enter/space" << MUTED << " edit / cycle (empty = auto)   "
+        << DIM << "esc" << MUTED << " back" << RESET << "\n";
+}
+
+void render_screen(const AppOptions& opts, const TuiState& st) {
+    std::ostringstream out;
+    out << "\x1b[H\x1b[2J\n";
+    out << "  " << BOLD << TEXT << "ga_sp_topology" << RESET
+        << DIM << "  ·  VLSI Macro Placement" << RESET
+        << std::string(20, ' ') << DIM << (st.screen == Screen::Main ? "main" : "advanced") << RESET << "\n\n";
+
+    if (st.screen == Screen::Main) {
+        render_main(out, opts, st);
+    } else {
+        render_advanced(out, opts, st);
+    }
+    std::cout << out.str() << std::flush;
+}
+
+std::string prompt_inline(const std::string& label, const std::string& current) {
+    std::cout << "\x1b[?25h\n  " << ACCENT << label << " [" << current << "]: " << TEXT << std::flush;
+    std::string line;
+    std::getline(std::cin, line);
+    std::cout << "\x1b[?25l";
+    return line;
+}
+
+void edit_optional_int(std::optional<int>& target, const std::string& label, TuiState& st) {
+    std::string raw = prompt_inline(label + " (empty=auto)", opt_to_str(target));
+    if (raw.empty()) {
+        target.reset();
+        st.status_note = label + " reset to auto (from JSON)";
+        return;
+    }
+    try {
+        size_t pos = 0;
+        int val = std::stoi(raw, &pos);
+        if (pos == raw.size()) {
+            target = val;
+            st.status_note = label + " set to " + std::to_string(val);
+            return;
+        }
+    } catch (...) {}
+    st.status_note = "Invalid integer value";
+}
+
+void edit_optional_double(std::optional<double>& target, const std::string& label, TuiState& st) {
+    std::string raw = prompt_inline(label + " (empty=auto)", opt_to_str(target));
+    if (raw.empty()) {
+        target.reset();
+        st.status_note = label + " reset to auto (from JSON)";
+        return;
+    }
+    try {
+        size_t pos = 0;
+        double val = std::stod(raw, &pos);
+        if (pos == raw.size() && std::isfinite(val)) {
+            target = val;
+            st.status_note = label + " updated";
+            return;
+        }
+    } catch (...) {}
+    st.status_note = "Invalid floating-point value";
+}
+
+void run_placement_action(const AppOptions& opts, TuiState& st) {
+    st.running = true;
+    st.has_result = false;
+    st.has_error = false;
+    st.error_text.clear();
+    st.prog_gen = 0;
+    st.prog_total = 0;
+    st.status_note = "Executing GA placement and independent verifier...";
+    render_screen(opts, st);
+
+    auto last_draw = std::chrono::steady_clock::now();
+    auto progress_cb = [&](int gen, int total_gen, double best_cost, double best_hpwl) {
+        st.prog_gen = gen;
+        st.prog_total = total_gen;
+        st.prog_cost = best_cost;
+        st.prog_hpwl = best_hpwl;
+
+        auto now = std::chrono::steady_clock::now();
+        if (gen == 1 || gen == total_gen ||
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - last_draw).count() >= 50) {
+            last_draw = now;
+            render_screen(opts, st);
+        }
+    };
+
+    try {
+        st.summary = execute_pipeline(opts, progress_cb, false);
+        st.has_result = true;
+        st.status_note = "Completed and verified";
+    } catch (const core::CadException& e) {
+        st.has_error = true;
+        st.error_text = e.error().to_terminal_string();
+        st.status_note = "Run failed (see error box above)";
+    } catch (const std::exception& e) {
+        st.has_error = true;
+        st.error_text = e.what();
+        st.status_note = "Run failed";
+    }
+    st.running = false;
+}
+
+} // namespace
+
+bool is_interactive_terminal() {
+    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+}
+
+int run_interactive_tui(AppOptions& opts) {
+    ConsoleGuard guard;
+    TuiState st;
+
+    while (true) {
+        render_screen(opts, st);
+        const int ch = _getch();
+
+        if (ch == 0 || ch == 224) {
+            const int ext = _getch();
+            if (st.screen == Screen::Main) {
+                if (ext == 72) st.main_sel = (st.main_sel + 5) % 6;
+                else if (ext == 80) st.main_sel = (st.main_sel + 1) % 6;
+            } else {
+                if (ext == 72) st.adv_sel = (st.adv_sel + 13) % 14;
+                else if (ext == 80) st.adv_sel = (st.adv_sel + 1) % 14;
+            }
+            continue;
+        }
+
+        if (ch == 'q' || ch == 'Q') {
+            if (st.screen == Screen::Main) break;
+            st.screen = Screen::Main;
+            continue;
+        }
+        if (ch == 27) { // Esc
+            if (st.screen == Screen::Advanced) {
+                st.screen = Screen::Main;
+                continue;
+            }
+            break;
+        }
+
+        if (st.screen == Screen::Main) {
+            if (ch == ' ' && st.main_sel == 3) {
+                opts.no_svg = !opts.no_svg;
+                st.status_note = opts.no_svg ? "SVG export disabled" : "SVG export enabled";
+            } else if ((ch == 'o' || ch == 'O') && st.has_result && st.summary.svg_written) {
+                if (open_file_in_os(opts.svg_file)) {
+                    st.status_note = "Opened " + opts.svg_file;
+                } else {
+                    st.status_note = "Failed to open " + opts.svg_file;
+                }
+            } else if (ch == '\r') {
+                switch (st.main_sel) {
+                    case 0:
+                        st.status_note = pick_json_file(opts.input_file) ? "Input file updated" : "Cancelled";
+                        break;
+                    case 1: {
+                        std::string dir = get_output_dir_display(opts);
+                        if (pick_folder(dir)) {
+                            set_output_dir(opts, dir);
+                            st.status_note = "Output directory updated";
+                        } else {
+                            st.status_note = "Cancelled";
+                        }
+                        break;
+                    }
+                    case 2: {
+                        std::string raw = prompt_inline("Random seed", std::to_string(opts.seed));
+                        if (!raw.empty()) {
+                            try {
+                                size_t pos = 0;
+                                unsigned long v = std::stoul(raw, &pos, 10);
+                                if (pos == raw.size() && raw[0] != '-') {
+                                    opts.seed = static_cast<uint32_t>(v);
+                                    st.status_note = "Seed updated";
+                                } else {
+                                    st.status_note = "Invalid seed";
+                                }
+                            } catch (...) {
+                                st.status_note = "Invalid seed";
+                            }
+                        }
+                        break;
+                    }
+                    case 3:
+                        opts.no_svg = !opts.no_svg;
+                        st.status_note = opts.no_svg ? "SVG export disabled" : "SVG export enabled";
+                        break;
+                    case 4:
+                        st.screen = Screen::Advanced;
+                        st.status_note = "Editing GA & Debug overrides";
+                        break;
+                    case 5:
+                        run_placement_action(opts, st);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        } else {
+            if (ch == '\r' || ch == ' ') {
+                switch (st.adv_sel) {
+                    case 0:  edit_optional_int(opts.population_size, "Population size", st); break;
+                    case 1:  edit_optional_int(opts.generations, "Generations", st); break;
+                    case 2:  edit_optional_int(opts.tournament_size, "Tournament size", st); break;
+                    case 3:  edit_optional_int(opts.elit_count, "Elit count", st); break;
+                    case 4:  edit_optional_double(opts.crossover_prob, "Crossover prob", st); break;
+                    case 5:  edit_optional_double(opts.mutation_prob, "Mutation prob", st); break;
+                    case 6:  edit_optional_double(opts.hpwl_weight, "HPWL weight", st); break;
+                    case 7:  edit_optional_double(opts.area_weight, "Area weight", st); break;
+                    case 8:
+                        if (!opts.selection) opts.selection = core::SelectionMethod::TOURNAMENT;
+                        else if (*opts.selection == core::SelectionMethod::TOURNAMENT) opts.selection = core::SelectionMethod::ROULETTE;
+                        else opts.selection.reset();
+                        st.status_note = "Selection method cycled";
+                        break;
+                    case 9:
+                        if (!opts.crossover) opts.crossover = core::CrossoverType::ORDER_CROSSOVER;
+                        else if (*opts.crossover == core::CrossoverType::ORDER_CROSSOVER) opts.crossover = core::CrossoverType::PARTIALLY_MAPPED_CROSSOVER;
+                        else opts.crossover.reset();
+                        st.status_note = "Crossover type cycled";
+                        break;
+                    case 10:
+                        if (!opts.rotation_allowed) opts.rotation_allowed = true;
+                        else if (*opts.rotation_allowed) opts.rotation_allowed = false;
+                        else opts.rotation_allowed.reset();
+                        st.status_note = "Rotation override cycled";
+                        break;
+                    case 11: {
+                        std::string raw = prompt_inline("OpenMP threads (0=auto)", std::to_string(opts.threads));
+                        if (!raw.empty()) {
+                            try {
+                                size_t pos = 0;
+                                int v = std::stoi(raw, &pos);
+                                if (pos == raw.size() && v >= 0) {
+                                    opts.threads = v;
+                                    st.status_note = "Threads updated";
+                                } else {
+                                    st.status_note = "Invalid threads count";
+                                }
+                            } catch (...) {
+                                st.status_note = "Invalid threads count";
+                            }
+                        }
+                        break;
+                    }
+                    case 12: {
+                        std::string raw = prompt_inline("Dump history CSV path (empty=disable)", opts.dump_history_csv);
+                        opts.dump_history_csv = raw;
+                        st.status_note = raw.empty() ? "History CSV disabled" : "History CSV path updated";
+                        break;
+                    }
+                    case 13:
+                        st.screen = Screen::Main;
+                        st.status_note = "Ready";
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+    }
+
+    return 0;
+}
+
+} // namespace cli
+
+#else
+
+namespace cli {
+
+bool is_interactive_terminal() {
+    return false;
+}
+
+int run_interactive_tui(AppOptions&) {
+    return 0;
+}
+
+} // namespace cli
+
+#endif

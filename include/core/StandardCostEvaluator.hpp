@@ -4,21 +4,12 @@
 
 namespace core {
 
-/**
- * @brief Оценка целевой HPWL и площади со штрафом за границы
- */
+// Взвешенная оценка HPWL и площади со штрафом за выход за границы кристалла
 class StandardCostEvaluator : public ICostEvaluator {
 public:
     StandardCostEvaluator() = default;
     ~StandardCostEvaluator() override = default;
 
-    /**
-     * @brief Расчет целевой функции
-     * @param individual Особь
-     * @param context Данные схемы
-     * @param scratchpad Буфер с координатами
-     * @return Значение функции стоимости
-     */
     double evaluate(
         Individual& individual,
         const InputContext& context,

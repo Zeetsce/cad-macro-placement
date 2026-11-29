@@ -6,27 +6,28 @@
 #include "core/Individual.hpp"
 #include "core/PopulationState.hpp"
 
+#include <functional>
 #include <random>
 #include <vector>
 
 namespace core {
 
-/**
- * @brief Движок генетического алгоритма Sequence Pair
- */
+// Генетический алгоритм для оптимизации Sequence Pair с поддержкой OpenMP
 class GARunner : public IGAEngine {
 public:
     GARunner(const IPlacementDecoder& decoder, const ICostEvaluator& evaluator);
     ~GARunner() override = default;
 
-    /**
-     * @brief Запуск генетического алгоритма
-     * @param context Данные схемы
-     * @param seed Зерно генератора случайных чисел
-     * @return Результат размещения и статистика
-     */
     PlacementResult run(const InputContext& context, uint32_t seed = 42) override;
 
+    using ProgressCallback = std::function<void(int gen, int total_gen, double best_cost, double best_hpwl)>;
+
+    PlacementResult run_with_progress(
+        const InputContext& context,
+        uint32_t seed,
+        const ProgressCallback& progress_cb);
+
+    // Операторы ГА (открыты для модульных тестов)
     int tournament_select(
         const std::vector<Individual>& pop,
         int tournament_size,

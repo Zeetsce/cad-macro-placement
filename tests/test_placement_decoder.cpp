@@ -9,9 +9,7 @@
 #include "core/InputContext.hpp"
 #include "verifier/PlacementVerifier.hpp"
 
-/**
- * @brief Аналитический эталонный тест на 3 блоках из SPEC_ALGORITHMS.md (Раздел 1.3).
- */
+// Эталонный тест на 3 блоках
 static bool test_analytical_3_blocks_no_rotation() {
     core::InputContext context;
     context.chip = {100.0, 100.0, 10.0, true};
@@ -74,9 +72,7 @@ static bool test_analytical_3_blocks_no_rotation() {
     return true;
 }
 
-/**
- * @brief Тест вращения блока при is_rotated == 1.
- */
+// Тест вращения блока при is_rotated == 1
 static bool test_rotation_handling() {
     core::InputContext context;
     context.chip = {200.0, 200.0, 5.0, true};
@@ -112,9 +108,7 @@ static bool test_rotation_handling() {
     return true;
 }
 
-/**
- * @brief Тест строгого квантования координат по шагу сетки grid_size.
- */
+// Тест выравнивания координат по шагу сетки grid_size
 static bool test_grid_size_quantization() {
     core::InputContext context;
     context.chip = {500.0, 500.0, 10.0, true}; // Шаг сетки 10.0
@@ -144,9 +138,7 @@ static bool test_grid_size_quantization() {
     return true;
 }
 
-/**
- * @brief Стресс-тест 10 000 итераций в цикле без аллокаций.
- */
+// Стресс-тест 10 000 итераций в цикле без аллокаций
 static bool test_hot_loop_stability() {
     core::InputContext context;
     context.chip = {1000.0, 1000.0, 10.0, true};

@@ -9,9 +9,7 @@
 
 namespace core {
 
-/**
- * @brief Полный агрегированный результат работы САПР.
- */
+// Итоговый результат работы алгоритма и верификатора
 struct PlacementResult {
     std::vector<PlacedBlock> blocks;
     QualityMetrics metrics;

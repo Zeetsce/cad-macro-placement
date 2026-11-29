@@ -4,7 +4,9 @@
 #include <iostream>
 #include <string>
 
+#include "core/ErrorContract.hpp"
 #include "io/JsonIO.hpp"
+#include "io/SvgExporter.hpp"
 #include "nlohmann/json.hpp"
 
 static bool test_parse_sample_file() {
@@ -83,7 +85,7 @@ static bool test_output_serialization() {
     result.stats.total_generations = 100;
     result.stats.convergence_generation = 64;
 
-    result.fitness_history = {500.0, 300.0, 150.0, 80.0};
+    result.fitness_history = {500.0, 500.0, 300.0, 150.0, 150.0, 80.0};
 
     const std::string json_str = io::JsonIO::write_output_string(result, context);
 
@@ -99,16 +101,21 @@ static bool test_output_serialization() {
             std::cerr << "[FAIL] Top-level 'area' missing or wrong!" << std::endl;
             return false;
         }
-        if (!root.contains("fitness_history") || root["fitness_history"].size() != 4) {
-            std::cerr << "[FAIL] Top-level 'fitness_history' missing or size mismatch!" << std::endl;
+        // Сжатая история: должны остаться только поколения 0 (500), 2 (300), 3 (150), 5 (80)
+        if (!root.contains("fitness_history") || root["fitness_history"].size() != 4 ||
+            root["fitness_history"][0]["generation"].get<int>() != 0 ||
+            root["fitness_history"][1]["generation"].get<int>() != 2 ||
+            root["fitness_history"][2]["generation"].get<int>() != 3 ||
+            root["fitness_history"][3]["generation"].get<int>() != 5) {
+            std::cerr << "[FAIL] Compressed 'fitness_history' missing or mismatch!" << std::endl;
             return false;
         }
         if (!root.contains("blocks") || root["blocks"].size() != 2) {
             std::cerr << "[FAIL] 'blocks' array missing or size mismatch!" << std::endl;
             return false;
         }
-        if (!root.contains("placement") || root["placement"].size() != 2) {
-            std::cerr << "[FAIL] 'placement' array missing or size mismatch!" << std::endl;
+        if (root.contains("placement")) {
+            std::cerr << "[FAIL] Duplicate 'placement' array should not be present!" << std::endl;
             return false;
         }
 
@@ -133,7 +140,7 @@ static bool test_output_serialization() {
 }
 
 static bool test_error_handling() {
-    // Невалидный JSON
+    // 1. Невалидный JSON
     try {
         io::JsonIO::parse_input_string("{ invalid json syntax }");
         std::cerr << "[FAIL] Expected exception for syntax error, but none was thrown!" << std::endl;
@@ -142,7 +149,7 @@ static bool test_error_handling() {
         // Ожидаемо
     }
 
-    // Ссылка на несуществующий блок в цепи
+    // 2. Ссылка на несуществующий блок в цепи
     const std::string bad_net_json = R"({
         "design": { "chip_width": 100, "chip_height": 100 },
         "blocks": [ { "id": "B1", "width": 10, "height": 10 } ],
@@ -157,7 +164,7 @@ static bool test_error_handling() {
         // Ожидаемо
     }
 
-    // Отсутствие секции design
+    // 3. Отсутствие секции design
     const std::string missing_design_json = R"({
         "blocks": [ { "id": "B1", "width": 10, "height": 10 } ]
     })";
@@ -165,6 +172,113 @@ static bool test_error_handling() {
     try {
         io::JsonIO::parse_input_string(missing_design_json);
         std::cerr << "[FAIL] Expected exception for missing design, but none was thrown!" << std::endl;
+        return false;
+    } catch (const std::runtime_error&) {
+        // Ожидаемо
+    }
+
+    // 4. Невалидные значения, типы, схемы и параметры ГА
+    const std::vector<std::string> invalid_inputs = {
+        R"({"design": {"chip_width": 0.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": -5.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0, "grid_size": 0.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0, "grid_size": "10"}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0, "rotation_allowed": 1}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": []})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [123]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "", "width": 10, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 0.0, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10, "weight": 0.0}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 200, "height": 10}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 80, "height": 80}, {"id": "B2", "width": 80, "height": 80}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "nets": {}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "nets": ["N1"]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "nets": [{"net_id": "N1", "block_ids": "B1"}]})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": []})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"population_size": 3}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"population_size": 10, "elit_count": 10}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"tournament_size": 1}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"population_size": 10, "tournament_size": 11}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"crossover_type": "nonsense"}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"selection_method": "unknown"}})",
+        R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"fitness_weights": {"hpwl": 0.0, "area": 0.0}}})",
+        R"({"design": {"chip_width": 1e200, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}]})"
+    };
+
+    for (size_t i = 0; i < invalid_inputs.size(); ++i) {
+        try {
+            io::JsonIO::parse_input_string(invalid_inputs[i]);
+            std::cerr << "[FAIL] Expected exception for invalid input case #" << i << std::endl;
+            return false;
+        } catch (const core::CadException& e) {
+            if (e.error().to_terminal_string().empty()) {
+                std::cerr << "[FAIL] Empty CadError terminal string!" << std::endl;
+                return false;
+            }
+        }
+    }
+
+    // 5. Защита от глубокой вложенности JSON (DoS / stack overflow)
+    const std::string deep_json = std::string(300, '[') + std::string(300, ']');
+    try {
+        io::JsonIO::parse_input_string(deep_json);
+        std::cerr << "[FAIL] Expected JSON_DEPTH_EXCEEDED for deeply nested JSON!" << std::endl;
+        return false;
+    } catch (const core::CadException& e) {
+        if (e.error().code != core::ErrorCode::JSON_DEPTH_EXCEEDED) {
+            std::cerr << "[FAIL] Wrong error code for deep JSON: "
+                      << core::error_code_to_string(e.error().code) << std::endl;
+            return false;
+        }
+    }
+
+    // 6. Валидный elit_count == 0 должен приниматься
+    try {
+        const auto ctx = io::JsonIO::parse_input_string(
+            R"({"design": {"chip_width": 100.0, "chip_height": 100.0}, "blocks": [{"id": "B1", "width": 10, "height": 10}], "ga_params": {"elit_count": 0}})");
+        if (ctx.ga_config.elit_count != 0) {
+            std::cerr << "[FAIL] elit_count=0 was altered!" << std::endl;
+            return false;
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[FAIL] Valid elit_count=0 was rejected: " << e.what() << std::endl;
+        return false;
+    }
+
+    return true;
+}
+
+static bool test_svg_exporter() {
+    core::InputContext context;
+    context.chip = {200.0, 200.0, 10.0, false};
+    context.index_to_block_name = {"Cell<1>&A", "Cell2"};
+    context.nets = {{0, {0, 1}}};
+
+    core::PlacementResult result;
+    result.blocks = {
+        {0, 0.0, 0.0, 50.0, 50.0, 25.0, 25.0, false},
+        {1, 60.0, 0.0, 50.0, 50.0, 85.0, 25.0, false}
+    };
+
+    const std::string svg = io::SvgExporter::generate_svg_string(result, context);
+    if (svg.find("Cell&lt;1&gt;&amp;A") == std::string::npos) {
+        std::cerr << "[FAIL] SVG XML escaping failed!" << std::endl;
+        return false;
+    }
+    if (svg.find("fill=\"#4A90E2\"") != std::string::npos) {
+        std::cerr << "[FAIL] Legacy multicolor palette still present in SVG!" << std::endl;
+        return false;
+    }
+    if (svg.find("class=\"net-line\"") == std::string::npos) {
+        std::cerr << "[FAIL] Net lines missing from SVG!" << std::endl;
+        return false;
+    }
+
+    // Проверка ошибки при нулевом чипе
+    context.chip.width = 0.0;
+    try {
+        io::SvgExporter::generate_svg_string(result, context);
+        std::cerr << "[FAIL] Expected exception for zero chip width in SvgExporter!" << std::endl;
         return false;
     } catch (const std::runtime_error&) {
         // Ожидаемо
@@ -179,6 +293,7 @@ int main() {
     if (!test_parse_sample_file()) return EXIT_FAILURE;
     if (!test_output_serialization()) return EXIT_FAILURE;
     if (!test_error_handling()) return EXIT_FAILURE;
+    if (!test_svg_exporter()) return EXIT_FAILURE;
 
     std::cout << "[PASS] All test_json_io scenarios passed successfully." << std::endl;
     return EXIT_SUCCESS;

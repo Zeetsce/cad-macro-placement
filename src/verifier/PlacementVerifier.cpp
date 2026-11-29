@@ -14,24 +14,28 @@ VerificationReport PlacementVerifier::verify(
 
     VerificationReport report;
 
-    // Контроль полноты и биективности блоков
+    // 1. Контроль полноты и биективности блоков
     check_completeness(context.blocks.size(), blocks, report);
 
-    // Аудит взаимных наложений AABB (O(N^2))
+    // 2. Аудит взаимных наложений AABB (O(N^2))
     check_overlaps(blocks, report);
 
-    // Проверка границ кристалла и сетки (O(N))
+    // 3. Проверка границ кристалла и сетки (O(N))
     check_boundaries_and_grid(context, blocks, report);
 
-    // Проверка санкционированности поворотов (O(N))
+    // 4. Проверка санкционированности поворотов (O(N))
     check_rotations(context, blocks, report);
 
-    // Независимый перерасчет HPWL
+    // 5. Независимый перерасчет HPWL
     report.recalculated_hpwl = compute_independent_hpwl(context, blocks);
     report.hpwl_matches = (std::abs(report.recalculated_hpwl - claimed_hpwl) < 1e-5);
 
     // Итоговый вердикт
-    report.is_valid = report.overlaps.empty() &&
+    const bool valid_chip = std::isfinite(context.chip.width) && context.chip.width > 0.0 &&
+                            std::isfinite(context.chip.height) && context.chip.height > 0.0 &&
+                            std::isfinite(context.chip.grid_size) && context.chip.grid_size > kEpsilon;
+    report.is_valid = valid_chip &&
+                      report.overlaps.empty() &&
                       report.boundary_escapes.empty() &&
                       report.grid_violations.empty() &&
                       report.illegal_rotations.empty() &&
@@ -45,7 +49,7 @@ bool PlacementVerifier::is_geometrically_valid(
     const core::InputContext& context,
     const std::vector<core::PlacedBlock>& blocks) const {
 
-    // Проверка наложений
+    // 1. Проверка наложений
     const size_t n = blocks.size();
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {
@@ -60,10 +64,21 @@ bool PlacementVerifier::is_geometrically_valid(
         }
     }
 
-    // Проверка выхода за границы
+    // 2. Проверка выхода за границы и корректности размеров
     const double chip_w = context.chip.width;
     const double chip_h = context.chip.height;
+    const double grid = context.chip.grid_size;
+    if (!std::isfinite(chip_w) || chip_w <= 0.0 ||
+        !std::isfinite(chip_h) || chip_h <= 0.0 ||
+        !std::isfinite(grid) || grid <= kEpsilon) {
+        return false;
+    }
     for (const auto& b : blocks) {
+        if (!std::isfinite(b.x) || !std::isfinite(b.y) ||
+            !std::isfinite(b.width) || !std::isfinite(b.height) ||
+            b.width <= 0.0 || b.height <= 0.0) {
+            return false;
+        }
         if (b.x < -kEpsilon || b.y < -kEpsilon ||
             (b.x + b.width) > chip_w + kEpsilon ||
             (b.y + b.height) > chip_h + kEpsilon) {
@@ -104,6 +119,12 @@ void PlacementVerifier::check_boundaries_and_grid(
     const double grid = context.chip.grid_size;
 
     for (const auto& b : blocks) {
+        if (!std::isfinite(b.x) || !std::isfinite(b.y) ||
+            !std::isfinite(b.width) || !std::isfinite(b.height) ||
+            b.width <= 0.0 || b.height <= 0.0) {
+            report.boundary_escapes.push_back({b.block_id, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()});
+            continue;
+        }
         // Проверка границ
         const double overflow_x = std::max(0.0, (b.x + b.width) - chip_w) + std::max(0.0, -b.x);
         const double overflow_y = std::max(0.0, (b.y + b.height) - chip_h) + std::max(0.0, -b.y);
@@ -214,6 +235,7 @@ double PlacementVerifier::compute_independent_hpwl(
         double max_y = -std::numeric_limits<double>::infinity();
 
         double weight_sum = 0.0;
+        size_t valid_pins = 0;
 
         for (int bid : net.connected_block_ids) {
             if (bid >= 0 && static_cast<size_t>(bid) < context.blocks.size()) {
@@ -226,13 +248,16 @@ double PlacementVerifier::compute_independent_hpwl(
                 max_y = std::max(max_y, cy);
 
                 weight_sum += context.blocks[static_cast<size_t>(bid)].weight;
+                ++valid_pins;
             }
         }
 
-        const double net_hpwl = (max_x - min_x) + (max_y - min_y);
-        const double net_weight = weight_sum / static_cast<double>(net.connected_block_ids.size());
+        if (valid_pins >= 2) {
+            const double net_hpwl = (max_x - min_x) + (max_y - min_y);
+            const double net_weight = weight_sum / static_cast<double>(valid_pins);
 
-        total_hpwl += net_weight * net_hpwl;
+            total_hpwl += net_weight * net_hpwl;
+        }
     }
 
     return total_hpwl;

@@ -8,32 +8,17 @@
 
 namespace verifier {
 
-/**
- * @brief Верификатор геометрии размещения блоков
- */
+// Проверка корректности размещения: пересечения, границы, сетка, повороты, HPWL
 class PlacementVerifier {
 public:
     PlacementVerifier() = default;
     ~PlacementVerifier() = default;
 
-    /**
-     * @brief Полная проверка размещения
-     * @param context Данные схемы
-     * @param blocks Размещенные блоки
-     * @param claimed_hpwl Заявленное значение HPWL
-     * @return Отчет верификации
-     */
     VerificationReport verify(
         const core::InputContext& context,
         const std::vector<core::PlacedBlock>& blocks,
         double claimed_hpwl) const;
 
-    /**
-     * @brief Экспресс-проверка геометрии
-     * @param context Данные схемы
-     * @param blocks Размещенные блоки
-     * @return true если нет пересечений и выхода за границы
-     */
     bool is_geometrically_valid(
         const core::InputContext& context,
         const std::vector<core::PlacedBlock>& blocks) const;

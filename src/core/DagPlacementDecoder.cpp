@@ -14,7 +14,7 @@ void DagPlacementDecoder::decode_to_scratchpad(
         return;
     }
 
-    // Определение эффективных габаритов с учетом поворота
+    // 1. Определение эффективных габаритов с учетом поворота
     for (size_t i = 0; i < n; ++i) {
         const bool rot = (individual.is_rotated[i] != 0);
         scratchpad.w[i] = rot ? context.blocks[i].height : context.blocks[i].width;
@@ -23,7 +23,7 @@ void DagPlacementDecoder::decode_to_scratchpad(
         scratchpad.y[i] = 0.0;
     }
 
-    // Построение обратных отображений позиций за O(N)
+    // 2. Построение обратных отображений позиций за O(N)
     for (size_t k = 0; k < n; ++k) {
         scratchpad.position_in_plus[static_cast<size_t>(individual.gamma_plus[k])] = static_cast<int>(k);
         scratchpad.position_in_minus[static_cast<size_t>(individual.gamma_minus[k])] = static_cast<int>(k);
@@ -31,7 +31,7 @@ void DagPlacementDecoder::decode_to_scratchpad(
 
     const double grid = context.chip.grid_size;
 
-    // Горизонтальный длиннейший путь (координата X)
+    // 3. Горизонтальный длиннейший путь (координата X)
     // Обход в порядке Gamma+
     for (size_t k = 0; k < n; ++k) {
         const int b = individual.gamma_plus[k];
@@ -48,13 +48,13 @@ void DagPlacementDecoder::decode_to_scratchpad(
             }
         }
 
-        if (grid > 1e-7) {
-            max_x = std::ceil(max_x / grid) * grid;
+        if (grid > 1e-7 && max_x > 1e-9) {
+            max_x = std::ceil(max_x / grid - 1e-9) * grid;
         }
         scratchpad.x[static_cast<size_t>(b)] = max_x;
     }
 
-    // Вертикальный длиннейший путь (координата Y)
+    // 4. Вертикальный длиннейший путь (координата Y)
     // Обход в порядке Gamma-
     for (size_t k = 0; k < n; ++k) {
         const int a = individual.gamma_minus[k];
@@ -71,13 +71,13 @@ void DagPlacementDecoder::decode_to_scratchpad(
             }
         }
 
-        if (grid > 1e-7) {
-            max_y = std::ceil(max_y / grid) * grid;
+        if (grid > 1e-7 && max_y > 1e-9) {
+            max_y = std::ceil(max_y / grid - 1e-9) * grid;
         }
         scratchpad.y[static_cast<size_t>(a)] = max_y;
     }
 
-    // Расчет центров блоков для HPWL
+    // 5. Расчет центров блоков для HPWL
     for (size_t i = 0; i < n; ++i) {
         scratchpad.center_x[i] = scratchpad.x[i] + (scratchpad.w[i] / 2.0);
         scratchpad.center_y[i] = scratchpad.y[i] + (scratchpad.h[i] / 2.0);

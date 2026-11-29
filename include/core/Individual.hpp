@@ -1,25 +1,23 @@
 #pragma once
 
-#include <vector>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace core {
 
-/**
- * @brief Генотип особи в представлении Sequence Pair.
- */
+// Особь в представлении Sequence Pair
 struct Individual {
-    std::vector<int> gamma_plus;   // Первая перестановка SP
-    std::vector<int> gamma_minus;  //Вторая перестановка SP
+    std::vector<int> gamma_plus;
+    std::vector<int> gamma_minus;
 
-    /// Флаги поворота
+    // uint8_t вместо vector<bool> для потокобезопасного доступа
     std::vector<uint8_t> is_rotated;
 
-    double fitness = std::numeric_limits<double>::infinity(); // Минимизируемый фитнес
-    double raw_hpwl = 0.0;   // Абсолютный HPWL (кэш для отчёта)
-    double raw_area = 0.0;   // Абсолютная площадь (кэш для отчёта)
-    bool is_feasible = true; // Флаг непревышения границ кристалла
+    double fitness = std::numeric_limits<double>::infinity();
+    double raw_hpwl = 0.0;
+    double raw_area = 0.0;
+    bool is_feasible = true;
 };
 
 } // namespace core

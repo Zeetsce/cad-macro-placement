@@ -2,21 +2,19 @@
 
 namespace core {
 
-/**
- * @brief Физически материализованный блок на топологическом чертеже.
- */
+// Размещенный на кристалле блок с итоговыми координатами
 struct PlacedBlock {
     int block_id = -1;
 
-    double x = 0.0;          // Левый нижний угол
-    double y = 0.0;          // Левый нижний угол
-    double width = 0.0;      // Фактическая ширина с учетом поворота
-    double height = 0.0;     // Фактическая высота с учетом поворота
+    double x = 0.0;
+    double y = 0.0;
+    double width = 0.0;
+    double height = 0.0;
 
-    double center_x = 0.0;   // Геометрический центр X
-    double center_y = 0.0;   // Геометрический центр Y
+    double center_x = 0.0;
+    double center_y = 0.0;
 
-    bool is_rotated = false; // Фактическое состояние поворота
+    bool is_rotated = false;
 };
 
 } // namespace core

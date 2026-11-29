@@ -140,7 +140,7 @@ static bool test_full_ga_run_and_elitism() {
 
     const auto result = runner.run(context, 777);
 
-    // Проверка монотонности истории лучшего фитнеса (элитизм)
+    // 1. Проверка монотонности истории лучшего фитнеса (элитизм)
     if (result.fitness_history.empty()) {
         std::cerr << "[FAIL] Fitness history is empty!" << std::endl;
         return false;
@@ -155,7 +155,7 @@ static bool test_full_ga_run_and_elitism() {
         }
     }
 
-    // Аудит полученного размещения независимым верификатором
+    // 2. Аудит полученного размещения независимым верификатором
     verifier::PlacementVerifier verifier;
     auto report = verifier.verify(context, result.blocks, result.metrics.total_hpwl);
 
@@ -164,6 +164,17 @@ static bool test_full_ga_run_and_elitism() {
         !report.missing_or_duplicate_blocks.empty() || !report.hpwl_matches) {
         std::cerr << "[FAIL] GA generated invalid placement according to verifier:\n"
                   << report.to_string() << std::endl;
+        return false;
+    }
+
+    // 3. Проверка рулеточной селекции (ROULETTE) и elit_count == 0
+    context.ga_config.selection = core::SelectionMethod::ROULETTE;
+    context.ga_config.crossover = core::CrossoverType::PARTIALLY_MAPPED_CROSSOVER;
+    context.ga_config.elit_count = 0;
+    const auto roulette_res = runner.run(context, 999);
+    const auto roulette_report = verifier.verify(context, roulette_res.blocks, roulette_res.metrics.total_hpwl);
+    if (!roulette_report.is_valid) {
+        std::cerr << "[FAIL] GA with ROULETTE + PMX + elit_count=0 generated invalid placement!" << std::endl;
         return false;
     }
 

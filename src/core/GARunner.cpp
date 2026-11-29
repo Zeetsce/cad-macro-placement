@@ -11,11 +11,60 @@
 
 namespace core {
 
+static int roulette_select(const std::vector<Individual>& pop, std::mt19937& rng) {
+    if (pop.empty()) {
+        return 0;
+    }
+    double min_fit = pop[0].fitness;
+    for (size_t i = 1; i < pop.size(); ++i) {
+        if (pop[i].fitness < min_fit) {
+            min_fit = pop[i].fitness;
+        }
+    }
+
+    double total_weight = 0.0;
+    for (const auto& ind : pop) {
+        const double diff = std::max(0.0, ind.fitness - min_fit);
+        total_weight += 1.0 / (1.0 + diff);
+    }
+
+    if (total_weight <= 0.0 || !std::isfinite(total_weight)) {
+        std::uniform_int_distribution<size_t> fallback(0, pop.size() - 1);
+        return static_cast<int>(fallback(rng));
+    }
+
+    std::uniform_real_distribution<double> dist(0.0, total_weight);
+    const double target = dist(rng);
+    double accum = 0.0;
+    for (size_t i = 0; i < pop.size(); ++i) {
+        const double diff = std::max(0.0, pop[i].fitness - min_fit);
+        accum += 1.0 / (1.0 + diff);
+        if (accum >= target) {
+            return static_cast<int>(i);
+        }
+    }
+    return static_cast<int>(pop.size() - 1);
+}
+
 GARunner::GARunner(const IPlacementDecoder& decoder, const ICostEvaluator& evaluator)
     : decoder_(decoder), evaluator_(evaluator) {}
 
 PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
+    return run_with_progress(context, seed, nullptr);
+}
+
+PlacementResult GARunner::run_with_progress(
+    const InputContext& context,
+    uint32_t seed,
+    const ProgressCallback& progress_cb) {
     auto start_time = std::chrono::high_resolution_clock::now();
+
+    if (context.blocks.empty() || context.ga_config.population_size < 1 || context.ga_config.generations < 1) {
+        PlacementResult empty_res;
+        empty_res.stats.total_generations = std::max(0, context.ga_config.generations);
+        empty_res.stats.convergence_generation = empty_res.stats.total_generations;
+        return empty_res;
+    }
 
     std::mt19937 rng(seed);
     PopulationState state;
@@ -32,15 +81,23 @@ PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
         }
     }
     state.best_ever = state.individuals[best_idx];
+    state.best_fitness_history.reserve(static_cast<size_t>(context.ga_config.generations));
     state.best_fitness_history.push_back(state.best_ever.fitness);
+
+    if (progress_cb) {
+        progress_cb(1, context.ga_config.generations, state.best_ever.fitness, state.best_ever.raw_hpwl);
+    }
 
     const int pop_size = context.ga_config.population_size;
     const int total_gen = context.ga_config.generations;
-    const int elit_count = std::max(1, std::min(context.ga_config.elit_count, pop_size));
+    const int elit_count = (pop_size > 1)
+        ? std::max(0, std::min(context.ga_config.elit_count, pop_size - 1))
+        : 0;
     const double p_cross = context.ga_config.crossover_prob;
     const double p_mut = context.ga_config.mutation_prob;
     const size_t num_blocks = context.blocks.size();
 
+    std::vector<size_t> rank(static_cast<size_t>(pop_size));
     std::uniform_real_distribution<double> real_dist(0.0, 1.0);
 
     // Эволюционный цикл
@@ -48,21 +105,24 @@ PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
         state.current_generation = gen;
 
         // Сортировка текущего поколения по возрастанию фитнеса (минимизация)
-        std::vector<size_t> rank(static_cast<size_t>(pop_size));
         std::iota(rank.begin(), rank.end(), 0);
         std::sort(rank.begin(), rank.end(), [&](size_t a, size_t b) {
             return state.individuals[a].fitness < state.individuals[b].fitness;
         });
 
-        // Элитизм: копирование лучших особей
+        // 1. Элитизм: копирование лучших особей
         for (int e = 0; e < elit_count; ++e) {
             state.next_generation[static_cast<size_t>(e)] = state.individuals[rank[static_cast<size_t>(e)]];
         }
 
-        // Рождение потомков
+        // 2. Рождение потомков
         for (int i = elit_count; i < pop_size; ++i) {
-            const int p1_idx = tournament_select(state.individuals, context.ga_config.tournament_size, rng);
-            const int p2_idx = tournament_select(state.individuals, context.ga_config.tournament_size, rng);
+            const int p1_idx = (context.ga_config.selection == SelectionMethod::ROULETTE)
+                ? roulette_select(state.individuals, rng)
+                : tournament_select(state.individuals, context.ga_config.tournament_size, rng);
+            const int p2_idx = (context.ga_config.selection == SelectionMethod::ROULETTE)
+                ? roulette_select(state.individuals, rng)
+                : tournament_select(state.individuals, context.ga_config.tournament_size, rng);
 
             auto& child = state.next_generation[static_cast<size_t>(i)];
             const auto& p1 = state.individuals[static_cast<size_t>(p1_idx)];
@@ -100,10 +160,10 @@ PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
             }
         }
 
-        // Параллельная оценка нового поколения
+        // 3. Параллельная оценка нового поколения
         evaluate_population_parallel(state.next_generation, context);
 
-        // Двойная буферизация
+        // 4. Двойная буферизация
         std::swap(state.individuals, state.next_generation);
 
         // Обновление лучшей особи
@@ -113,6 +173,10 @@ PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
             }
         }
         state.best_fitness_history.push_back(state.best_ever.fitness);
+
+        if (progress_cb) {
+            progress_cb(gen + 1, total_gen, state.best_ever.fitness, state.best_ever.raw_hpwl);
+        }
     }
 
     auto end_time = std::chrono::high_resolution_clock::now();
@@ -143,7 +207,7 @@ PlacementResult GARunner::run(const InputContext& context, uint32_t seed) {
     result.stats.elapsed_time_ms = elapsed_ms;
     result.stats.total_generations = total_gen;
     result.stats.convergence_generation = compute_convergence_generation(state.best_fitness_history, total_gen);
-    result.stats.peak_memory_mb = 8.5; // Базовая оценка, уточняется через WinAPI в main
+    result.stats.peak_memory_mb = 0.0; // Уточняется через WinAPI в RunnerPipeline
 
     return result;
 }
@@ -180,7 +244,7 @@ void GARunner::initialize_population(
             }
         }
 
-        // Предвыделение буферов следующего поколения для zero allocation
+        // Буферы следующего поколения предвыделяются заранее
         state.next_generation[static_cast<size_t>(i)].gamma_plus.resize(n);
         state.next_generation[static_cast<size_t>(i)].gamma_minus.resize(n);
         state.next_generation[static_cast<size_t>(i)].is_rotated.resize(n);
@@ -216,6 +280,9 @@ int GARunner::tournament_select(
     int tournament_size,
     std::mt19937& rng) const {
 
+    if (pop.empty()) {
+        return 0;
+    }
     std::uniform_int_distribution<size_t> dist(0, pop.size() - 1);
     int best_idx = static_cast<int>(dist(rng));
     double best_fit = pop[static_cast<size_t>(best_idx)].fitness;
@@ -256,11 +323,12 @@ void GARunner::order_crossover(
     }
 
     child.assign(n, -1);
-    std::vector<bool> in_child(n, false);
+    thread_local std::vector<uint8_t> in_child;
+    in_child.assign(n, 0);
 
     for (size_t i = cut1; i <= cut2; ++i) {
         child[i] = p1[i];
-        in_child[static_cast<size_t>(p1[i])] = true;
+        in_child[static_cast<size_t>(p1[i])] = 1;
     }
 
     size_t child_pos = (cut2 + 1) % n;
@@ -268,9 +336,9 @@ void GARunner::order_crossover(
 
     for (size_t count = 0; count < n; ++count) {
         const int val = p2[p2_pos];
-        if (!in_child[static_cast<size_t>(val)]) {
+        if (in_child[static_cast<size_t>(val)] == 0) {
             child[child_pos] = val;
-            in_child[static_cast<size_t>(val)] = true;
+            in_child[static_cast<size_t>(val)] = 1;
             child_pos = (child_pos + 1) % n;
         }
         p2_pos = (p2_pos + 1) % n;
@@ -301,7 +369,8 @@ void GARunner::pmx_crossover(
     }
 
     child.assign(n, -1);
-    std::vector<int> p2_pos(n, -1);
+    thread_local std::vector<int> p2_pos;
+    p2_pos.assign(n, -1);
     for (size_t i = 0; i < n; ++i) {
         p2_pos[static_cast<size_t>(p2[i])] = static_cast<int>(i);
     }
@@ -321,10 +390,14 @@ void GARunner::pmx_crossover(
         }
         if (!already_in_cut) {
             int pos = static_cast<int>(i);
-            while (pos >= static_cast<int>(cut1) && pos <= static_cast<int>(cut2)) {
+            size_t steps = 0;
+            while (pos >= static_cast<int>(cut1) && pos <= static_cast<int>(cut2) && steps < n) {
                 pos = p2_pos[static_cast<size_t>(p1[static_cast<size_t>(pos)])];
+                ++steps;
             }
-            child[static_cast<size_t>(pos)] = val;
+            if (pos >= 0 && static_cast<size_t>(pos) < n) {
+                child[static_cast<size_t>(pos)] = val;
+            }
         }
     }
 

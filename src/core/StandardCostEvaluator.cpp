@@ -1,6 +1,7 @@
 #include "core/StandardCostEvaluator.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace core {
@@ -19,7 +20,7 @@ double StandardCostEvaluator::evaluate(
         return 0.0;
     }
 
-    // Вычисление фактических габаритов охватывающего прямоугольника
+    // 1. Вычисление фактических габаритов охватывающего прямоугольника
     double actual_w = 0.0;
     double actual_h = 0.0;
 
@@ -36,7 +37,7 @@ double StandardCostEvaluator::evaluate(
 
     const double actual_area = actual_w * actual_h;
 
-    // Аудит допустимости и расчет штрафа
+    // 2. Аудит допустимости и расчет штрафа (Death Penalty)
     const double chip_w = context.chip.width;
     const double chip_h = context.chip.height;
 
@@ -52,7 +53,7 @@ double StandardCostEvaluator::evaluate(
         penalty = kBarrierPenalty + kPenaltyCoeff * (sum_norm * sum_norm);
     }
 
-    // Вычисление взвешенного HPWL
+    // 3. Вычисление взвешенного HPWL
     double total_hpwl = 0.0;
     for (const auto& net : context.nets) {
         if (net.connected_block_ids.size() <= 1) {
@@ -64,8 +65,12 @@ double StandardCostEvaluator::evaluate(
         double min_y = std::numeric_limits<double>::infinity();
         double max_y = -std::numeric_limits<double>::infinity();
         double weight_sum = 0.0;
+        size_t valid_pins = 0;
 
         for (int bid : net.connected_block_ids) {
+            if (bid < 0 || static_cast<size_t>(bid) >= n) {
+                continue;
+            }
             const size_t b_idx = static_cast<size_t>(bid);
             const double cx = scratchpad.center_x[b_idx];
             const double cy = scratchpad.center_y[b_idx];
@@ -76,19 +81,26 @@ double StandardCostEvaluator::evaluate(
             if (cy > max_y) max_y = cy;
 
             weight_sum += context.blocks[b_idx].weight;
+            ++valid_pins;
         }
 
-        const double net_hpwl = (max_x - min_x) + (max_y - min_y);
-        const double net_w = weight_sum / static_cast<double>(net.connected_block_ids.size());
-        total_hpwl += net_w * net_hpwl;
+        if (valid_pins >= 2) {
+            const double net_hpwl = (max_x - min_x) + (max_y - min_y);
+            const double net_w = weight_sum / static_cast<double>(valid_pins);
+            total_hpwl += net_w * net_hpwl;
+        }
     }
 
-    // Нормализация компонент
-    const double area_norm = (chip_w > 0.0 && chip_h > 0.0) ? (chip_w * chip_h) : 1.0;
+    // 4. Нормализация компонент
+    const double raw_chip_area = chip_w * chip_h;
+    const double area_norm = (chip_w > 0.0 && chip_h > 0.0 && std::isfinite(raw_chip_area))
+        ? raw_chip_area
+        : 1.0;
     const double num_nets = static_cast<double>(context.nets.size());
-    const double hpwl_norm = std::max(1.0, num_nets * ((chip_w + chip_h) / 2.0));
+    const double raw_hpwl_norm = num_nets * ((chip_w + chip_h) / 2.0);
+    const double hpwl_norm = std::isfinite(raw_hpwl_norm) ? std::max(1.0, raw_hpwl_norm) : 1.0;
 
-    // Итоговый фитнес
+    // 5. Итоговый фитнес-скор
     const double w_hpwl = context.ga_config.hpwl_weight;
     const double w_area = context.ga_config.area_weight;
 
