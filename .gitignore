@@ -27,6 +27,9 @@ Makefile
 # IDE specific
 .idea/
 .vscode/
+!.vscode/
+.vscode/*
+!.vscode/tasks.json
 
 
 # OS artifacts

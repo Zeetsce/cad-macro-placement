@@ -40,7 +40,6 @@ add_executable(ga_sp_topology
 )
 target_include_directories(ga_sp_topology PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(ga_sp_topology PRIVATE core_lib io_lib verifier_lib)
 if(WIN32)
@@ -136,7 +135,6 @@ add_executable(test_cli_options
 )
 target_include_directories(test_cli_options PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 add_test(NAME test_cli_options COMMAND test_cli_options)
