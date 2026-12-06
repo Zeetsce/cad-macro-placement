@@ -69,8 +69,18 @@ static bool test_parse_cli_overrides() {
     const std::string cmd = cli::format_equivalent_cli(opts);
     if (cmd.find("--generations 250") == std::string::npos ||
         cmd.find("--selection roulette") == std::string::npos ||
-        cmd.find("--rotation false") == std::string::npos) {
+        cmd.find("--rotation false") == std::string::npos ||
+        cmd.find("--open-svg") != std::string::npos ||
+        cmd.find("--error-format") != std::string::npos) {
         std::cerr << "[FAIL] format_equivalent_cli output mismatch: " << cmd << "\n";
+        return false;
+    }
+    opts.open_svg = true;
+    opts.json_errors = true;
+    const std::string debug_cmd = cli::format_equivalent_cli(opts);
+    if (debug_cmd.find("--open-svg") == std::string::npos ||
+        debug_cmd.find("--error-format json") == std::string::npos) {
+        std::cerr << "[FAIL] Missing SVG or error format flag: " << debug_cmd << "\n";
         return false;
     }
     return true;

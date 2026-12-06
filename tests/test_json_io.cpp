@@ -90,7 +90,7 @@ static bool test_output_serialization() {
     const std::string json_str = io::JsonIO::write_output_string(result, context);
 
     try {
-        const auto root = nlohmann::json::parse(json_str);
+        const auto root = nlohmann::ordered_json::parse(json_str);
 
         // Проверка верхнеуровневых полей по ТЗ
         if (!root.contains("hpwl") || std::abs(root["hpwl"].get<double>() - 80.0) > 1e-5) {
@@ -123,6 +123,18 @@ static bool test_output_serialization() {
         if (root["blocks"][0]["id"] != "MacroA" || root["blocks"][1]["id"] != "MacroB") {
             std::cerr << "[FAIL] Block name serialization mismatch!" << std::endl;
             return false;
+        }
+
+        const std::vector<std::string> expected_keys = {"id", "width", "height", "rotated", "x", "y"};
+        for (const auto& block : root["blocks"]) {
+            std::vector<std::string> keys;
+            for (auto it = block.begin(); it != block.end(); ++it) {
+                keys.push_back(it.key());
+            }
+            if (keys != expected_keys) {
+                std::cerr << "[FAIL] Block field order mismatch!\n";
+                return false;
+            }
         }
 
         // Проверка детальной телеметрии

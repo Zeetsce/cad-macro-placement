@@ -8,13 +8,12 @@
 
 namespace cli {
 
-namespace {
-
-bool parse_uint32_strict(const std::string& s, uint32_t& out) {
-    if (s.empty() || s[0] == '-') return false;
+bool parse_seed(const std::string& s, uint32_t& out) {
+    const auto start = s.find_first_not_of(" \t\r\n\f\v");
+    if (start == std::string::npos || s[start] == '-') return false;
     try {
         size_t pos = 0;
-        const unsigned long val = std::stoul(s, &pos, 10);
+        const auto val = std::stoull(s, &pos, 10);
         if (pos != s.size() || val > std::numeric_limits<uint32_t>::max()) return false;
         out = static_cast<uint32_t>(val);
         return true;
@@ -22,6 +21,8 @@ bool parse_uint32_strict(const std::string& s, uint32_t& out) {
         return false;
     }
 }
+
+namespace {
 
 bool parse_int_strict(const std::string& s, int& out) {
     if (s.empty()) return false;
@@ -204,7 +205,7 @@ bool parse_cli(int argc, char* argv[], AppOptions& out, core::CadError& err) {
             }
         } else if (arg == "--seed" || arg == "-s") {
             if (!require_value(i, arg, val)) return false;
-            if (!parse_uint32_strict(val, out.seed)) {
+            if (!parse_seed(val, out.seed)) {
                 err = {core::ErrorCode::CLI_INVALID_ARGS, "cli", arg, "Invalid --seed value: " + val};
                 return false;
             }
@@ -421,6 +422,12 @@ std::string format_equivalent_cli(const AppOptions& opts, const std::string& pro
     else if (opts.verbosity == Verbosity::Verbose) oss << " --verbose";
     if (!opts.dump_history_csv.empty()) {
         oss << " --dump-history " << quote_arg_if_needed(opts.dump_history_csv);
+    }
+    if (opts.open_svg) {
+        oss << " --open-svg";
+    }
+    if (opts.json_errors) {
+        oss << " --error-format json";
     }
     return oss.str();
 }

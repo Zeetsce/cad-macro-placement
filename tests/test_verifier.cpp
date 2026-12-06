@@ -58,6 +58,14 @@ static bool test_valid_layout() {
         return false;
     }
 
+    auto min_grid = context;
+    min_grid.chip.grid_size = 1e-7;
+    if (!verifier.verify(min_grid, blocks, expected_hpwl).is_valid ||
+        !verifier.is_geometrically_valid(min_grid, blocks)) {
+        std::cerr << "[FAIL] Minimum supported grid size was reported as invalid!\n";
+        return false;
+    }
+
     auto nan_blocks = blocks;
     nan_blocks[0].x = std::numeric_limits<double>::quiet_NaN();
     if (verifier.verify(context, nan_blocks, expected_hpwl).is_valid ||

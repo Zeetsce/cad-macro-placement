@@ -116,63 +116,7 @@ int require_integer(const nlohmann::json& val, const std::string& field_path) {
     return static_cast<int>(v);
 }
 
-} // namespace
-
-core::InputContext JsonIO::parse_input_file(const std::string& filepath) {
-    std::ifstream file(filepath, std::ios::binary);
-    if (!file.is_open()) {
-        throw core::CadException(
-            core::ErrorCode::IO_FILE_OPEN,
-            "io",
-            "input",
-            "Cannot open input JSON file: " + filepath);
-    }
-
-    std::string content;
-    std::array<char, 65536> buf{};
-    while (file.read(buf.data(), static_cast<std::streamsize>(buf.size())) || file.gcount() > 0) {
-        content.append(buf.data(), static_cast<size_t>(file.gcount()));
-        if (file.eof()) {
-            break;
-        }
-    }
-
-    if (file.bad()) {
-        throw core::CadException(
-            core::ErrorCode::IO_FILE_READ,
-            "io",
-            "input",
-            "I/O error while reading input JSON file: " + filepath);
-    }
-
-    return parse_input_string(content);
-}
-
-core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
-    validate_json_limits(json_str);
-
-    nlohmann::json root;
-    try {
-        root = nlohmann::json::parse(json_str);
-    } catch (const std::exception& e) {
-        throw core::CadException(
-            core::ErrorCode::JSON_SYNTAX_ERROR,
-            "schema",
-            "input",
-            std::string("JSON parse error: ") + e.what());
-    }
-
-    if (!root.is_object()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-            "schema",
-            "root",
-            "Root JSON value must be an object");
-    }
-
-    core::InputContext context;
-
-    // 1. Секция "design"
+void parse_design(const nlohmann::json& root, core::InputContext& context) {
     if (!root.contains("design") || !root["design"].is_object()) {
         throw core::CadException(
             core::ErrorCode::SCHEMA_MISSING_FIELD,
@@ -213,7 +157,9 @@ core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
         context.chip.rotation_allowed = design["rotation_allowed"].get<bool>();
     }
 
-    // 2. Секция "blocks"
+}
+
+void parse_blocks(const nlohmann::json& root, core::InputContext& context) {
     if (!root.contains("blocks") || !root["blocks"].is_array() || root["blocks"].empty()) {
         throw core::CadException(
             core::ErrorCode::SCHEMA_MISSING_FIELD,
@@ -328,7 +274,9 @@ core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
             "Total area of all blocks exceeds chip area");
     }
 
-    // 3. Секция "nets" (опциональна, но если задана — обязана быть массивом)
+}
+
+void parse_nets(const nlohmann::json& root, core::InputContext& context) {
     if (root.contains("nets")) {
         if (!root["nets"].is_array()) {
             throw core::CadException(
@@ -386,7 +334,9 @@ core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
         }
     }
 
-    // 4. Секция "ga_params" (опционально с дефолтными значениями)
+}
+
+void parse_ga_params(const nlohmann::json& root, core::InputContext& context) {
     if (root.contains("ga_params")) {
         if (!root["ga_params"].is_object()) {
             throw core::CadException(
@@ -536,6 +486,67 @@ core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
         }
     }
 
+}
+
+} // namespace
+
+core::InputContext JsonIO::parse_input_file(const std::string& filepath) {
+    std::ifstream file(filepath, std::ios::binary);
+    if (!file.is_open()) {
+        throw core::CadException(
+            core::ErrorCode::IO_FILE_OPEN,
+            "io",
+            "input",
+            "Cannot open input JSON file: " + filepath);
+    }
+
+    std::string content;
+    std::array<char, 65536> buf{};
+    while (file.read(buf.data(), static_cast<std::streamsize>(buf.size())) || file.gcount() > 0) {
+        content.append(buf.data(), static_cast<size_t>(file.gcount()));
+        if (file.eof()) {
+            break;
+        }
+    }
+
+    if (file.bad()) {
+        throw core::CadException(
+            core::ErrorCode::IO_FILE_READ,
+            "io",
+            "input",
+            "I/O error while reading input JSON file: " + filepath);
+    }
+
+    return parse_input_string(content);
+}
+
+core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
+    validate_json_limits(json_str);
+
+    nlohmann::json root;
+    try {
+        root = nlohmann::json::parse(json_str);
+    } catch (const std::exception& e) {
+        throw core::CadException(
+            core::ErrorCode::JSON_SYNTAX_ERROR,
+            "schema",
+            "input",
+            std::string("JSON parse error: ") + e.what());
+    }
+
+    if (!root.is_object()) {
+        throw core::CadException(
+            core::ErrorCode::SCHEMA_TYPE_MISMATCH,
+            "schema",
+            "root",
+            "Root JSON value must be an object");
+    }
+
+    core::InputContext context;
+    parse_design(root, context);
+    parse_blocks(root, context); // Цепи используют индексы, присвоенные блокам здесь.
+    parse_nets(root, context);
+    parse_ga_params(root, context);
     return context;
 }
 
@@ -567,41 +578,33 @@ std::string JsonIO::write_output_string(
     const core::PlacementResult& result,
     const core::InputContext& context) {
 
-    nlohmann::json root;
+    using Json = nlohmann::ordered_json;
+    Json root;
 
     // 1. Верхнеуровневые поля ТЗ
     root["hpwl"] = result.metrics.total_hpwl;
     root["area"] = result.metrics.total_area;
 
     // Сжатая история фитнеса: фиксируем только поколения с изменением лучшего значения
-    nlohmann::json history_arr = nlohmann::json::array();
+    auto& history = root["fitness_history"] = Json::array();
     for (size_t gen = 0; gen < result.fitness_history.size(); ++gen) {
         const double val = result.fitness_history[gen];
         if (gen == 0 || std::abs(val - result.fitness_history[gen - 1]) > 1e-12) {
-            history_arr.push_back({{"generation", gen}, {"fitness", val}});
+            history.push_back({{"generation", gen}, {"fitness", val}});
         }
     }
-    root["fitness_history"] = history_arr;
-
     // 2. Массив размещенных блоков
-    nlohmann::json blocks_arr = nlohmann::json::array();
+    auto& blocks = root["blocks"] = Json::array();
     for (const auto& b : result.blocks) {
         std::string name = (b.block_id >= 0 && static_cast<size_t>(b.block_id) < context.index_to_block_name.size())
             ? context.index_to_block_name[static_cast<size_t>(b.block_id)]
             : std::to_string(b.block_id);
 
-        nlohmann::json blk;
-        blk["id"] = name;
-        blk["x"] = b.x;
-        blk["y"] = b.y;
-        blk["width"] = b.width;
-        blk["height"] = b.height;
-        blk["rotated"] = b.is_rotated;
-
-        blocks_arr.push_back(blk);
+        blocks.push_back({
+            {"id", name}, {"width", b.width}, {"height", b.height},
+            {"rotated", b.is_rotated}, {"x", b.x}, {"y", b.y}
+        });
     }
-
-    root["blocks"] = blocks_arr;
 
     // 3. Детализированные метрики
     root["metrics"]["total_hpwl"] = result.metrics.total_hpwl;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/EvaluationScratchpad.hpp"
 #include "core/ICostEvaluator.hpp"
 #include "core/IGAEngine.hpp"
 #include "core/IPlacementDecoder.hpp"
@@ -69,7 +70,8 @@ private:
 
     void evaluate_population_parallel(
         std::vector<Individual>& pop,
-        const InputContext& context) const;
+        const InputContext& context,
+        std::vector<EvaluationScratchpad>& scratchpads) const;
 };
 
 } // namespace core

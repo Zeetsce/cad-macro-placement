@@ -76,6 +76,7 @@ struct AppOptions {
 };
 
 const std::vector<OptionDescriptor>& get_option_descriptors();
+bool parse_seed(const std::string& text, uint32_t& seed);
 void print_usage(std::ostream& os, const char* prog_name);
 bool parse_cli(int argc, char* argv[], AppOptions& out, core::CadError& err);
 void apply_overrides_and_validate(core::InputContext& ctx, const AppOptions& opts);

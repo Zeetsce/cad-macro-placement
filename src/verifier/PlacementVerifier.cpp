@@ -6,6 +6,19 @@
 #include <vector>
 
 namespace verifier {
+namespace {
+
+double overlap_length(double start_a, double extent_a, double start_b, double extent_b) {
+    return std::min(start_a + extent_a, start_b + extent_b) - std::max(start_a, start_b);
+}
+
+bool has_valid_geometry(const core::PlacedBlock& block) {
+    return std::isfinite(block.x) && std::isfinite(block.y) &&
+           std::isfinite(block.width) && std::isfinite(block.height) &&
+           block.width > 0.0 && block.height > 0.0;
+}
+
+} // namespace
 
 VerificationReport PlacementVerifier::verify(
     const core::InputContext& context,
@@ -33,7 +46,7 @@ VerificationReport PlacementVerifier::verify(
     // Итоговый вердикт
     const bool valid_chip = std::isfinite(context.chip.width) && context.chip.width > 0.0 &&
                             std::isfinite(context.chip.height) && context.chip.height > 0.0 &&
-                            std::isfinite(context.chip.grid_size) && context.chip.grid_size > kEpsilon;
+                            std::isfinite(context.chip.grid_size) && context.chip.grid_size >= kEpsilon;
     report.is_valid = valid_chip &&
                       report.overlaps.empty() &&
                       report.boundary_escapes.empty() &&
@@ -53,12 +66,10 @@ bool PlacementVerifier::is_geometrically_valid(
     const size_t n = blocks.size();
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {
-            const double x1 = std::max(blocks[i].x, blocks[j].x);
-            const double x2 = std::min(blocks[i].x + blocks[i].width, blocks[j].x + blocks[j].width);
-            const double y1 = std::max(blocks[i].y, blocks[j].y);
-            const double y2 = std::min(blocks[i].y + blocks[i].height, blocks[j].y + blocks[j].height);
-
-            if ((x2 - x1) > kEpsilon && (y2 - y1) > kEpsilon) {
+            const auto& a = blocks[i];
+            const auto& b = blocks[j];
+            if (overlap_length(a.x, a.width, b.x, b.width) > kEpsilon &&
+                overlap_length(a.y, a.height, b.y, b.height) > kEpsilon) {
                 return false;
             }
         }
@@ -70,13 +81,11 @@ bool PlacementVerifier::is_geometrically_valid(
     const double grid = context.chip.grid_size;
     if (!std::isfinite(chip_w) || chip_w <= 0.0 ||
         !std::isfinite(chip_h) || chip_h <= 0.0 ||
-        !std::isfinite(grid) || grid <= kEpsilon) {
+        !std::isfinite(grid) || grid < kEpsilon) {
         return false;
     }
     for (const auto& b : blocks) {
-        if (!std::isfinite(b.x) || !std::isfinite(b.y) ||
-            !std::isfinite(b.width) || !std::isfinite(b.height) ||
-            b.width <= 0.0 || b.height <= 0.0) {
+        if (!has_valid_geometry(b)) {
             return false;
         }
         if (b.x < -kEpsilon || b.y < -kEpsilon ||
@@ -96,14 +105,12 @@ void PlacementVerifier::check_overlaps(
     const size_t n = blocks.size();
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {
-            const double x1 = std::max(blocks[i].x, blocks[j].x);
-            const double x2 = std::min(blocks[i].x + blocks[i].width, blocks[j].x + blocks[j].width);
-            const double y1 = std::max(blocks[i].y, blocks[j].y);
-            const double y2 = std::min(blocks[i].y + blocks[i].height, blocks[j].y + blocks[j].height);
-
-            if ((x2 - x1) > kEpsilon && (y2 - y1) > kEpsilon) {
-                const double overlap_area = (x2 - x1) * (y2 - y1);
-                report.overlaps.push_back({blocks[i].block_id, blocks[j].block_id, overlap_area});
+            const auto& a = blocks[i];
+            const auto& b = blocks[j];
+            const double width = overlap_length(a.x, a.width, b.x, b.width);
+            const double height = overlap_length(a.y, a.height, b.y, b.height);
+            if (width > kEpsilon && height > kEpsilon) {
+                report.overlaps.push_back({a.block_id, b.block_id, width * height});
             }
         }
     }
@@ -117,12 +124,12 @@ void PlacementVerifier::check_boundaries_and_grid(
     const double chip_w = context.chip.width;
     const double chip_h = context.chip.height;
     const double grid = context.chip.grid_size;
+    const bool valid_grid = std::isfinite(grid) && grid >= kEpsilon;
 
     for (const auto& b : blocks) {
-        if (!std::isfinite(b.x) || !std::isfinite(b.y) ||
-            !std::isfinite(b.width) || !std::isfinite(b.height) ||
-            b.width <= 0.0 || b.height <= 0.0) {
-            report.boundary_escapes.push_back({b.block_id, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()});
+        if (!has_valid_geometry(b)) {
+            const double infinity = std::numeric_limits<double>::infinity();
+            report.boundary_escapes.push_back({b.block_id, infinity, infinity});
             continue;
         }
         // Проверка границ
@@ -133,23 +140,9 @@ void PlacementVerifier::check_boundaries_and_grid(
             report.boundary_escapes.push_back({b.block_id, overflow_x, overflow_y});
         }
 
-        // Проверка кратности сетке
-        if (grid > kEpsilon) {
-            double rem_x = std::fmod(b.x, grid);
-            if (rem_x < 0.0) {
-                rem_x += grid;
-            }
-            const bool bad_x = (rem_x > kEpsilon && rem_x < (grid - kEpsilon));
-
-            double rem_y = std::fmod(b.y, grid);
-            if (rem_y < 0.0) {
-                rem_y += grid;
-            }
-            const bool bad_y = (rem_y > kEpsilon && rem_y < (grid - kEpsilon));
-
-            if (bad_x || bad_y) {
-                report.grid_violations.push_back(b.block_id);
-            }
+        if (!valid_grid || std::abs(std::remainder(b.x, grid)) > kEpsilon ||
+            std::abs(std::remainder(b.y, grid)) > kEpsilon) {
+            report.grid_violations.push_back(b.block_id);
         }
     }
 }

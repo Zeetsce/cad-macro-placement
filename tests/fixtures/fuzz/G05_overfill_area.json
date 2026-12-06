@@ -1,0 +1,39 @@
+{
+  "design": {
+    "chip_width": 100.0,
+    "chip_height": 100.0,
+    "grid_size": 10.0,
+    "rotation_allowed": false
+  },
+  "blocks": [
+    {
+      "id": "A",
+      "width": 80.0,
+      "height": 80.0,
+      "rotation_allowed": false,
+      "weight": 1.0
+    },
+    {
+      "id": "B",
+      "width": 80.0,
+      "height": 80.0,
+      "rotation_allowed": false,
+      "weight": 1.0
+    }
+  ],
+  "nets": [],
+  "ga_params": {
+    "population_size": 20,
+    "generations": 8,
+    "crossover_type": "sequence_pair",
+    "selection_method": "tournament",
+    "tournament_size": 3,
+    "crossover_probability": 0.85,
+    "mutation_probability": 0.12,
+    "elit_count": 2,
+    "fitness_weights": {
+      "hpwl": 0.65,
+      "area": 0.35
+    }
+  }
+}

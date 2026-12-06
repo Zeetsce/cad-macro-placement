@@ -25,13 +25,18 @@
 #include <shobjidl.h>
 #include <stdio.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace cli {
 
@@ -163,13 +168,17 @@ namespace {
         DWORD orig_mode_ { };
     };
 
-    enum class Screen { Main,
-        Advanced };
+    enum class Screen { Main, Advanced, Tests };
+
+    constexpr int main_item_count = 7;
+    constexpr int advanced_item_count = 14;
+    constexpr int test_item_count = 3;
 
     struct TuiState {
         Screen screen = Screen::Main;
-        int main_sel = 0; // 0..5
-        int adv_sel = 0; // 0..13
+        int main_sel = 0;
+        int adv_sel = 0;
+        int test_sel = 0;
 
         bool running = false;
         int prog_gen = 0;
@@ -182,6 +191,8 @@ namespace {
         std::string error_text;
         PipelineSummary summary;
         std::string status_note = "Ready";
+        std::string test_status = "Choose a test suite";
+        std::vector<std::string> test_results;
     };
 
     void draw_card_row(std::ostringstream& out, int width, bool active,
@@ -228,8 +239,9 @@ namespace {
         draw_card_row(out, W, st.main_sel == 3, "Export SVG",
             opts.no_svg ? "[ ] disabled" : ("[x] " + std::filesystem::u8path(opts.svg_file).filename().u8string()));
         draw_card_row(out, W, st.main_sel == 4, "Advanced (GA & Debug)", "configure overrides ▸");
+        draw_card_row(out, W, st.main_sel == 5, "Other (tests)", "fuzz / dataset suite ▸");
         out << "\n";
-        draw_card_row(out, W, st.main_sel == 5, st.running ? "Running placement..." : "Run placement", "", true);
+        draw_card_row(out, W, st.main_sel == 6, st.running ? "Running placement..." : "Run placement", "", true);
         out << "\n";
 
         if (st.running) {
@@ -314,18 +326,44 @@ namespace {
             << DIM << "esc" << MUTED << " back" << RESET << "\n";
     }
 
+    void render_tests(std::ostringstream& out, const TuiState& st)
+    {
+        constexpr int width = 78;
+        draw_card_row(out, width, st.test_sel == 0, "Run fuzz tests", "parser and placement edge cases");
+        draw_card_row(out, width, st.test_sel == 1, "Run dataset suite", "easy 15 → medium 150 → hard 600 → dense 1000");
+        draw_card_row(out, width, st.test_sel == 2, "◂ Back to main menu", "", true);
+        out << "\n  " << TEXT << st.test_status << RESET << "\n";
+        if (st.running && st.prog_total > 0) {
+            out << "  " << MUTED << "Generation " << st.prog_gen << '/' << st.prog_total
+                << "  HPWL=" << std::fixed << std::setprecision(1) << st.prog_hpwl
+                << "  Cost=" << std::setprecision(4) << st.prog_cost << RESET << "\n";
+        }
+        for (const auto& result : st.test_results) {
+            out << "\n  " << result << RESET << "\n";
+        }
+        out << "\n  " << DIM << "↑/↓ navigate   enter run   esc back" << RESET << "\n";
+    }
+
     void render_screen(const AppOptions& opts, const TuiState& st)
     {
         std::ostringstream out;
         out << "\x1b[H\x1b[2J\n";
+        const char* title = "main";
+        if (st.screen == Screen::Advanced) {
+            title = "advanced";
+        } else if (st.screen == Screen::Tests) {
+            title = "tests";
+        }
         out << "  " << BOLD << TEXT << "ga_sp_topology" << RESET
             << DIM << "  ·  VLSI Macro Placement" << RESET
-            << std::string(20, ' ') << DIM << (st.screen == Screen::Main ? "main" : "advanced") << RESET << "\n\n";
+            << std::string(20, ' ') << DIM << title << RESET << "\n\n";
 
         if (st.screen == Screen::Main) {
             render_main(out, opts, st);
-        } else {
+        } else if (st.screen == Screen::Advanced) {
             render_advanced(out, opts, st);
+        } else {
+            render_tests(out, st);
         }
         std::cout << out.str() << std::flush;
     }
@@ -381,33 +419,36 @@ namespace {
         st.status_note = "Invalid floating-point value";
     }
 
-    void run_placement_action(const AppOptions& opts, TuiState& st)
+    core::GARunner::ProgressCallback show_progress(const AppOptions& opts, TuiState& st)
     {
-        st.running = true;
-        st.has_result = false;
-        st.has_error = false;
-        st.error_text.clear();
         st.prog_gen = 0;
         st.prog_total = 0;
-        st.status_note = "Executing GA placement and independent verifier...";
-        render_screen(opts, st);
-
-        auto last_draw = std::chrono::steady_clock::now();
-        auto progress_cb = [&](int gen, int total_gen, double best_cost, double best_hpwl) {
+        return [&opts, &st, last_draw = std::chrono::steady_clock::now()]
+               (int gen, int total_gen, double best_cost, double best_hpwl) mutable {
             st.prog_gen = gen;
             st.prog_total = total_gen;
             st.prog_cost = best_cost;
             st.prog_hpwl = best_hpwl;
 
             auto now = std::chrono::steady_clock::now();
-            if (gen == 1 || gen == total_gen || std::chrono::duration_cast<std::chrono::milliseconds>(now - last_draw).count() >= 50) {
+            if (gen == 1 || gen == total_gen || now - last_draw >= std::chrono::milliseconds(50)) {
                 last_draw = now;
                 render_screen(opts, st);
             }
         };
+    }
 
+    void run_placement_action(const AppOptions& opts, TuiState& st)
+    {
+        st.running = true;
+        st.has_result = false;
+        st.has_error = false;
+        st.error_text.clear();
+        st.status_note = "Executing GA placement and independent verifier...";
+        auto progress = show_progress(opts, st);
+        render_screen(opts, st);
         try {
-            st.summary = execute_pipeline(opts, progress_cb, false);
+            st.summary = execute_pipeline(opts, progress, false);
             st.has_result = true;
             st.status_note = "Completed and verified";
         } catch (const core::CadException& e) {
@@ -418,6 +459,169 @@ namespace {
             st.has_error = true;
             st.error_text = e.what();
             st.status_note = "Run failed";
+        }
+        st.running = false;
+    }
+
+    std::filesystem::path executable_path()
+    {
+        std::wstring buffer(32768, L'\0');
+        const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (length == 0 || length >= buffer.size()) {
+            throw std::runtime_error("Cannot locate the executable");
+        }
+        buffer.resize(length);
+        return buffer;
+    }
+
+    std::filesystem::path find_suite_directory(const std::filesystem::path& relative)
+    {
+        for (auto start : {std::filesystem::current_path(), executable_path().parent_path()}) {
+            for (auto dir = start; !dir.empty(); dir = dir.parent_path()) {
+                if (std::filesystem::is_directory(dir / relative)) {
+                    return dir / relative;
+                }
+                if (dir == dir.root_path()) {
+                    break;
+                }
+            }
+        }
+        throw std::runtime_error("Test directory not found: " + relative.u8string());
+    }
+
+    enum class FuzzResult { Accepted, Rejected, TimedOut, Failed };
+
+    FuzzResult run_fuzz_case(const std::filesystem::path& exe, const std::filesystem::path& input,
+        const std::filesystem::path& output, const AppOptions& opts, DWORD timeout_ms)
+    {
+        // Запускаем CLI в отдельном процессе, чтобы ограничить время одного теста.
+        std::wstring args = L"\"" + exe.wstring() + L"\" --input \"" + input.wstring() +
+            L"\" --output \"" + output.wstring() + L"\" --no-svg --quiet --seed " + std::to_wstring(opts.seed);
+        if (opts.threads > 0) {
+            args += L" --threads " + std::to_wstring(opts.threads);
+        }
+
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(exe.c_str(), args.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                nullptr, nullptr, &startup, &process)) {
+            return FuzzResult::Failed;
+        }
+        CloseHandle(process.hThread);
+        const DWORD wait = WaitForSingleObject(process.hProcess, timeout_ms);
+        DWORD code = 0;
+        auto result = FuzzResult::Failed;
+        if (wait == WAIT_TIMEOUT) {
+            if (TerminateProcess(process.hProcess, 1)) {
+                WaitForSingleObject(process.hProcess, 5000);
+            }
+            result = FuzzResult::TimedOut;
+        } else if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &code)) {
+            if (code == EXIT_SUCCESS) {
+                result = FuzzResult::Accepted;
+            } else if (code == EXIT_FAILURE) {
+                result = FuzzResult::Rejected;
+            }
+        }
+        CloseHandle(process.hProcess);
+        return result;
+    }
+
+    void run_fuzz_suite(const AppOptions& opts, TuiState& st, const std::filesystem::path& output_dir)
+    {
+        const auto exe = executable_path();
+        const auto inputs_dir = find_suite_directory("tests/fixtures/fuzz");
+        std::vector<std::filesystem::path> inputs;
+        for (const auto& entry : std::filesystem::directory_iterator(inputs_dir)) {
+            if (entry.is_regular_file()) {
+                inputs.push_back(entry.path());
+            }
+        }
+        if (inputs.empty()) {
+            throw std::runtime_error("No fuzz inputs found");
+        }
+        std::sort(inputs.begin(), inputs.end());
+
+        size_t accepted = 0, rejected = 0, timeouts = 0, failures = 0;
+        for (size_t i = 0; i < inputs.size(); ++i) {
+            const auto& input = inputs[i];
+            st.test_status = "Fuzz " + std::to_string(i + 1) + '/' + std::to_string(inputs.size()) +
+                ": " + input.filename().u8string();
+            render_screen(opts, st);
+            const auto output = output_dir / (L"out_fuzz_" + input.stem().wstring() + L".json");
+            const auto stem = input.stem().u8string();
+            const bool stress = stem.rfind("H03_", 0) == 0 || stem.rfind("H04_", 0) == 0;
+            switch (run_fuzz_case(exe, input, output, opts, stress ? 60000 : 20000)) {
+                case FuzzResult::Accepted: ++accepted; break;
+                case FuzzResult::Rejected: ++rejected; break;
+                case FuzzResult::TimedOut: ++timeouts; break;
+                case FuzzResult::Failed: ++failures; break;
+            }
+        }
+        st.test_status = "Fuzz complete: accepted=" + std::to_string(accepted) +
+            "  rejected=" + std::to_string(rejected) + "  timeouts=" + std::to_string(timeouts) +
+            "  process errors=" + std::to_string(failures);
+    }
+
+    void run_dataset_suite(const AppOptions& opts, TuiState& st, const std::filesystem::path& output_dir)
+    {
+        const auto data_dir = find_suite_directory("data");
+        constexpr std::array datasets{"easy_15", "medium_150", "hard_600", "dense_1000"};
+        size_t passed = 0;
+        for (const std::string name : datasets) {
+            AppOptions run_opts = opts;
+            run_opts.input_file = (data_dir / ("test_" + name + ".json")).u8string();
+            const auto base = (output_dir / ("out_suite_" + name)).u8string();
+            run_opts.output_file = base + ".json";
+            run_opts.svg_file = base + ".svg";
+            run_opts.open_svg = false;
+            if (!opts.dump_history_csv.empty()) {
+                run_opts.dump_history_csv = base + ".csv";
+            }
+
+            st.test_status = "Running " + name + "...";
+            auto progress = show_progress(opts, st);
+            render_screen(opts, st);
+            std::ostringstream report;
+            try {
+                const auto summary = execute_pipeline(run_opts, progress, false);
+                const auto& metrics = summary.result.metrics;
+                const auto& stats = summary.result.stats;
+                report << GREEN << "[PASS] " << RESET << name << "  blocks=" << summary.block_count
+                    << "  nets=" << summary.net_count << '\n' << std::fixed
+                    << "         HPWL=" << std::setprecision(1) << metrics.total_hpwl
+                    << "  Area=" << metrics.total_area << " (" << metrics.actual_width << 'x'
+                    << metrics.actual_height << ")  Density=" << metrics.chip_utilization * 100 << "%"
+                    << "  Cost=" << std::setprecision(4) << metrics.final_cost
+                    << "\n         Time=" << stats.elapsed_time_ms << "ms  RAM=" << std::setprecision(1)
+                    << stats.peak_memory_mb << "MB  Convergence=" << stats.convergence_generation
+                    << '/' << stats.total_generations;
+                ++passed;
+            } catch (const std::exception& error) {
+                report << RED << "[FAIL] " << RESET << name << "  " << truncate_left(error.what(), 56);
+            }
+            st.test_results.push_back(report.str());
+        }
+        st.test_status = "Dataset suite: " + std::to_string(passed) + '/' +
+            std::to_string(datasets.size()) + " verified";
+    }
+
+    void run_test_action(const AppOptions& opts, TuiState& st)
+    {
+        st.test_results.clear();
+        st.prog_total = 0;
+        st.running = true;
+        try {
+            const auto dir = std::filesystem::absolute(std::filesystem::u8path(get_output_dir_display(opts)));
+            std::filesystem::create_directories(dir);
+            if (st.test_sel == 0) {
+                run_fuzz_suite(opts, st, dir);
+            } else {
+                run_dataset_suite(opts, st, dir);
+            }
+        } catch (const std::exception& error) {
+            st.test_status = std::string("Test suite failed: ") + error.what();
         }
         st.running = false;
     }
@@ -440,16 +644,13 @@ int run_interactive_tui(AppOptions& opts)
 
         if (ch == 0 || ch == 224) {
             const int ext = _getch();
+            const int step = ext == 72 ? -1 : ext == 80 ? 1 : 0;
             if (st.screen == Screen::Main) {
-                if (ext == 72)
-                    st.main_sel = (st.main_sel + 5) % 6;
-                else if (ext == 80)
-                    st.main_sel = (st.main_sel + 1) % 6;
+                st.main_sel = (st.main_sel + main_item_count + step) % main_item_count;
+            } else if (st.screen == Screen::Advanced) {
+                st.adv_sel = (st.adv_sel + advanced_item_count + step) % advanced_item_count;
             } else {
-                if (ext == 72)
-                    st.adv_sel = (st.adv_sel + 13) % 14;
-                else if (ext == 80)
-                    st.adv_sel = (st.adv_sel + 1) % 14;
+                st.test_sel = (st.test_sel + test_item_count + step) % test_item_count;
             }
             continue;
         }
@@ -461,7 +662,7 @@ int run_interactive_tui(AppOptions& opts)
             continue;
         }
         if (ch == 27) { // Esc
-            if (st.screen == Screen::Advanced) {
+            if (st.screen != Screen::Main) {
                 st.screen = Screen::Main;
                 continue;
             }
@@ -496,18 +697,7 @@ int run_interactive_tui(AppOptions& opts)
                 case 2: {
                     std::string raw = prompt_inline("Random seed", std::to_string(opts.seed));
                     if (!raw.empty()) {
-                        try {
-                            size_t pos = 0;
-                            unsigned long v = std::stoul(raw, &pos, 10);
-                            if (pos == raw.size() && raw[0] != '-') {
-                                opts.seed = static_cast<uint32_t>(v);
-                                st.status_note = "Seed updated";
-                            } else {
-                                st.status_note = "Invalid seed";
-                            }
-                        } catch (...) {
-                            st.status_note = "Invalid seed";
-                        }
+                        st.status_note = parse_seed(raw, opts.seed) ? "Seed updated" : "Invalid seed";
                     }
                     break;
                 }
@@ -520,10 +710,21 @@ int run_interactive_tui(AppOptions& opts)
                     st.status_note = "Editing GA & Debug overrides";
                     break;
                 case 5:
+                    st.screen = Screen::Tests;
+                    break;
+                case 6:
                     run_placement_action(opts, st);
                     break;
                 default:
                     break;
+                }
+            }
+        } else if (st.screen == Screen::Tests) {
+            if (ch == '\r' || ch == ' ') {
+                if (st.test_sel == test_item_count - 1) {
+                    st.screen = Screen::Main;
+                } else {
+                    run_test_action(opts, st);
                 }
             }
         } else {

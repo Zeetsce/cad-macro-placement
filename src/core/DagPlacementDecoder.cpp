@@ -48,7 +48,7 @@ void DagPlacementDecoder::decode_to_scratchpad(
             }
         }
 
-        if (grid > 1e-7 && max_x > 1e-9) {
+        if (grid >= 1e-7 && max_x > 1e-9) {
             max_x = std::ceil(max_x / grid - 1e-9) * grid;
         }
         scratchpad.x[static_cast<size_t>(b)] = max_x;
@@ -71,7 +71,7 @@ void DagPlacementDecoder::decode_to_scratchpad(
             }
         }
 
-        if (grid > 1e-7 && max_y > 1e-9) {
+        if (grid >= 1e-7 && max_y > 1e-9) {
             max_y = std::ceil(max_y / grid - 1e-9) * grid;
         }
         scratchpad.y[static_cast<size_t>(a)] = max_y;
