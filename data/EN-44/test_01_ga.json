@@ -1,0 +1,912 @@
+{
+  "design": {
+    "chip_width": 1000,
+    "chip_height": 800,
+    "grid_size": 10,
+    "rotation_allowed": true
+  },
+  "blocks": [
+    {
+      "id": "B01",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.82
+    },
+    {
+      "id": "B02",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.2
+    },
+    {
+      "id": "B03",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.12
+    },
+    {
+      "id": "B04",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.38
+    },
+    {
+      "id": "B05",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.37
+    },
+    {
+      "id": "B06",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.16
+    },
+    {
+      "id": "B07",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.85
+    },
+    {
+      "id": "B08",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.5
+    },
+    {
+      "id": "B09",
+      "width": 50,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.09
+    },
+    {
+      "id": "B10",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.22
+    },
+    {
+      "id": "B11",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.09
+    },
+    {
+      "id": "B12",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.98
+    },
+    {
+      "id": "B13",
+      "width": 50,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.28
+    },
+    {
+      "id": "B14",
+      "width": 40,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.05
+    },
+    {
+      "id": "B15",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.34
+    },
+    {
+      "id": "B16",
+      "width": 40,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.48
+    },
+    {
+      "id": "B17",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.06
+    },
+    {
+      "id": "B18",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.8
+    },
+    {
+      "id": "B19",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.94
+    },
+    {
+      "id": "B20",
+      "width": 30,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 1.18
+    },
+    {
+      "id": "B21",
+      "width": 70,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 0.97
+    },
+    {
+      "id": "B22",
+      "width": 80,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.12
+    },
+    {
+      "id": "B23",
+      "width": 90,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.26
+    },
+    {
+      "id": "B24",
+      "width": 70,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.15
+    },
+    {
+      "id": "B25",
+      "width": 80,
+      "height": 50,
+      "rotation_allowed": false,
+      "weight": 1.48
+    },
+    {
+      "id": "B26",
+      "width": 90,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 0.82
+    },
+    {
+      "id": "B27",
+      "width": 100,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.22
+    },
+    {
+      "id": "B28",
+      "width": 100,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 1.45
+    },
+    {
+      "id": "B29",
+      "width": 70,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.07
+    },
+    {
+      "id": "B30",
+      "width": 80,
+      "height": 60,
+      "rotation_allowed": false,
+      "weight": 1.44
+    },
+    {
+      "id": "B31",
+      "width": 90,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.47
+    },
+    {
+      "id": "B32",
+      "width": 100,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.11
+    },
+    {
+      "id": "B33",
+      "width": 110,
+      "height": 40,
+      "rotation_allowed": false,
+      "weight": 0.93
+    },
+    {
+      "id": "B34",
+      "width": 110,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 1.48
+    },
+    {
+      "id": "B35",
+      "width": 100,
+      "height": 70,
+      "rotation_allowed": true,
+      "weight": 1.28
+    },
+    {
+      "id": "B36",
+      "width": 90,
+      "height": 70,
+      "rotation_allowed": true,
+      "weight": 1.17
+    },
+    {
+      "id": "B37",
+      "width": 80,
+      "height": 70,
+      "rotation_allowed": false,
+      "weight": 0.99
+    },
+    {
+      "id": "B38",
+      "width": 110,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.26
+    },
+    {
+      "id": "B39",
+      "width": 100,
+      "height": 40,
+      "rotation_allowed": false,
+      "weight": 0.92
+    },
+    {
+      "id": "B40",
+      "width": 80,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.34
+    },
+    {
+      "id": "B41",
+      "width": 90,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 0.96
+    },
+    {
+      "id": "B42",
+      "width": 70,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 0.83
+    },
+    {
+      "id": "B43",
+      "width": 110,
+      "height": 50,
+      "rotation_allowed": false,
+      "weight": 0.97
+    },
+    {
+      "id": "B44",
+      "width": 110,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.08
+    },
+    {
+      "id": "B45",
+      "width": 90,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 1.44
+    },
+    {
+      "id": "B46",
+      "width": 100,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.43
+    },
+    {
+      "id": "B47",
+      "width": 80,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.49
+    },
+    {
+      "id": "B48",
+      "width": 100,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.14
+    },
+    {
+      "id": "B49",
+      "width": 70,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 0.92
+    },
+    {
+      "id": "B50",
+      "width": 80,
+      "height": 40,
+      "rotation_allowed": true,
+      "weight": 1.43
+    },
+    {
+      "id": "B51",
+      "width": 110,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.18
+    },
+    {
+      "id": "B52",
+      "width": 120,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.07
+    },
+    {
+      "id": "B53",
+      "width": 120,
+      "height": 70,
+      "rotation_allowed": false,
+      "weight": 1.19
+    },
+    {
+      "id": "B54",
+      "width": 120,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 1.48
+    },
+    {
+      "id": "B55",
+      "width": 120,
+      "height": 50,
+      "rotation_allowed": false,
+      "weight": 1.41
+    },
+    {
+      "id": "B56",
+      "width": 120,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 0.85
+    },
+    {
+      "id": "B57",
+      "width": 110,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 0.91
+    },
+    {
+      "id": "B58",
+      "width": 110,
+      "height": 50,
+      "rotation_allowed": true,
+      "weight": 1.38
+    },
+    {
+      "id": "B59",
+      "width": 150,
+      "height": 80,
+      "rotation_allowed": false,
+      "weight": 0.9
+    },
+    {
+      "id": "B60",
+      "width": 160,
+      "height": 90,
+      "rotation_allowed": false,
+      "weight": 1.34
+    }
+  ],
+  "nets": [
+    {
+      "net_id": "N390",
+      "block_ids": [
+        "B01",
+        "B02",
+        "B03",
+        "B04"
+      ],
+      "weight": 0.8
+    },
+    {
+      "net_id": "N236",
+      "block_ids": [
+        "B05",
+        "B06",
+        "B07"
+      ],
+      "weight": 0.9
+    },
+    {
+      "net_id": "N258",
+      "block_ids": [
+        "B08",
+        "B09"
+      ],
+      "weight": 1.6
+    },
+    {
+      "net_id": "N961",
+      "block_ids": [
+        "B10",
+        "B11"
+      ],
+      "weight": 1.4
+    },
+    {
+      "net_id": "N432",
+      "block_ids": [
+        "B12",
+        "B13",
+        "B14"
+      ],
+      "weight": 1.6
+    },
+    {
+      "net_id": "N812",
+      "block_ids": [
+        "B15",
+        "B16",
+        "B17"
+      ],
+      "weight": 1.9
+    },
+    {
+      "net_id": "N843",
+      "block_ids": [
+        "B18",
+        "B19",
+        "B20",
+        "B21"
+      ],
+      "weight": 1.1
+    },
+    {
+      "net_id": "N156",
+      "block_ids": [
+        "B22",
+        "B23",
+        "B24"
+      ],
+      "weight": 1.2
+    },
+    {
+      "net_id": "N871",
+      "block_ids": [
+        "B25",
+        "B26",
+        "B27"
+      ],
+      "weight": 1.4
+    },
+    {
+      "net_id": "N970",
+      "block_ids": [
+        "B28",
+        "B29"
+      ],
+      "weight": 1.6
+    },
+    {
+      "net_id": "N481",
+      "block_ids": [
+        "B30",
+        "B31"
+      ],
+      "weight": 1.0
+    },
+    {
+      "net_id": "N276",
+      "block_ids": [
+        "B32",
+        "B33"
+      ],
+      "weight": 1.3
+    },
+    {
+      "net_id": "N209",
+      "block_ids": [
+        "B34",
+        "B35",
+        "B36",
+        "B37"
+      ],
+      "weight": 1.0
+    },
+    {
+      "net_id": "N474",
+      "block_ids": [
+        "B38",
+        "B39"
+      ],
+      "weight": 1.3
+    },
+    {
+      "net_id": "N621",
+      "block_ids": [
+        "B40",
+        "B41",
+        "B42"
+      ],
+      "weight": 1.2
+    },
+    {
+      "net_id": "N367",
+      "block_ids": [
+        "B43",
+        "B44"
+      ],
+      "weight": 0.7
+    },
+    {
+      "net_id": "N766",
+      "block_ids": [
+        "B45",
+        "B46",
+        "B47"
+      ],
+      "weight": 1.7
+    },
+    {
+      "net_id": "N967",
+      "block_ids": [
+        "B48",
+        "B49",
+        "B50"
+      ],
+      "weight": 1.3
+    },
+    {
+      "net_id": "N038",
+      "block_ids": [
+        "B51",
+        "B52",
+        "B53"
+      ],
+      "weight": 0.7
+    },
+    {
+      "net_id": "N486",
+      "block_ids": [
+        "B54",
+        "B55",
+        "B56"
+      ],
+      "weight": 1.5
+    },
+    {
+      "net_id": "N084",
+      "block_ids": [
+        "B57",
+        "B58",
+        "B59",
+        "B60"
+      ],
+      "weight": 1.9
+    },
+    {
+      "net_id": "N633",
+      "block_ids": [
+        "B10",
+        "B20"
+      ],
+      "weight": 0.5
+    },
+    {
+      "net_id": "N922",
+      "block_ids": [
+        "B09",
+        "B34",
+        "B26",
+        "B13"
+      ],
+      "weight": 1.7
+    },
+    {
+      "net_id": "N454",
+      "block_ids": [
+        "B41",
+        "B14"
+      ],
+      "weight": 0.9
+    },
+    {
+      "net_id": "N488",
+      "block_ids": [
+        "B53",
+        "B49",
+        "B09",
+        "B23",
+        "B45"
+      ],
+      "weight": 1.9
+    },
+    {
+      "net_id": "N615",
+      "block_ids": [
+        "B48",
+        "B56",
+        "B46"
+      ],
+      "weight": 1.7
+    },
+    {
+      "net_id": "N099",
+      "block_ids": [
+        "B39",
+        "B27",
+        "B08"
+      ],
+      "weight": 0.7
+    },
+    {
+      "net_id": "N213",
+      "block_ids": [
+        "B12",
+        "B27",
+        "B10",
+        "B60"
+      ],
+      "weight": 1.8
+    },
+    {
+      "net_id": "N867",
+      "block_ids": [
+        "B50",
+        "B32",
+        "B52",
+        "B15"
+      ],
+      "weight": 0.9
+    },
+    {
+      "net_id": "N295",
+      "block_ids": [
+        "B12",
+        "B44",
+        "B05",
+        "B33"
+      ],
+      "weight": 0.5
+    },
+    {
+      "net_id": "N387",
+      "block_ids": [
+        "B22",
+        "B14"
+      ],
+      "weight": 1.1
+    },
+    {
+      "net_id": "N095",
+      "block_ids": [
+        "B25",
+        "B27",
+        "B53",
+        "B24",
+        "B35"
+      ],
+      "weight": 0.8
+    },
+    {
+      "net_id": "N739",
+      "block_ids": [
+        "B60",
+        "B24"
+      ],
+      "weight": 1.8
+    },
+    {
+      "net_id": "N319",
+      "block_ids": [
+        "B15",
+        "B20",
+        "B55",
+        "B42",
+        "B47"
+      ],
+      "weight": 0.7
+    },
+    {
+      "net_id": "N691",
+      "block_ids": [
+        "B14",
+        "B49",
+        "B52",
+        "B46"
+      ],
+      "weight": 1.6
+    },
+    {
+      "net_id": "N449",
+      "block_ids": [
+        "B19",
+        "B29",
+        "B49",
+        "B06",
+        "B57"
+      ],
+      "weight": 1.1
+    },
+    {
+      "net_id": "N702",
+      "block_ids": [
+        "B05",
+        "B33",
+        "B19",
+        "B59"
+      ],
+      "weight": 1.8
+    },
+    {
+      "net_id": "N442",
+      "block_ids": [
+        "B35",
+        "B09",
+        "B60",
+        "B58",
+        "B17"
+      ],
+      "weight": 1.8
+    },
+    {
+      "net_id": "N389",
+      "block_ids": [
+        "B43",
+        "B53",
+        "B40",
+        "B11",
+        "B19"
+      ],
+      "weight": 1.5
+    },
+    {
+      "net_id": "N005",
+      "block_ids": [
+        "B13",
+        "B25",
+        "B22",
+        "B57",
+        "B23"
+      ],
+      "weight": 1.5
+    },
+    {
+      "net_id": "N684",
+      "block_ids": [
+        "B55",
+        "B13",
+        "B58",
+        "B43"
+      ],
+      "weight": 0.8
+    },
+    {
+      "net_id": "N888",
+      "block_ids": [
+        "B43",
+        "B27",
+        "B48",
+        "B49"
+      ],
+      "weight": 1.6
+    },
+    {
+      "net_id": "N116",
+      "block_ids": [
+        "B56",
+        "B23",
+        "B43",
+        "B26",
+        "B01"
+      ],
+      "weight": 1.3
+    },
+    {
+      "net_id": "N973",
+      "block_ids": [
+        "B01",
+        "B34",
+        "B20"
+      ],
+      "weight": 1.5
+    },
+    {
+      "net_id": "N455",
+      "block_ids": [
+        "B33",
+        "B51",
+        "B52"
+      ],
+      "weight": 1.9
+    },
+    {
+      "net_id": "N574",
+      "block_ids": [
+        "B48",
+        "B55",
+        "B27",
+        "B30"
+      ],
+      "weight": 1.3
+    },
+    {
+      "net_id": "N826",
+      "block_ids": [
+        "B13",
+        "B48",
+        "B02",
+        "B07"
+      ],
+      "weight": 1.0
+    },
+    {
+      "net_id": "N307",
+      "block_ids": [
+        "B04",
+        "B27"
+      ],
+      "weight": 1.1
+    },
+    {
+      "net_id": "N813",
+      "block_ids": [
+        "B13",
+        "B49",
+        "B07",
+        "B56"
+      ],
+      "weight": 1.1
+    }
+  ],
+  "ga_params": {
+    "population_size": 100,
+    "generations": 200,
+    "crossover_type": "sequence_pair",
+    "mutation_types": [
+      "swap",
+      "rotate",
+      "shift"
+    ],
+    "selection_method": "tournament",
+    "tournament_size": 3,
+    "crossover_probability": 0.8,
+    "mutation_probability": 0.15,
+    "elit_count": 3,
+    "fitness_weights": {
+      "hpwl": 0.7,
+      "area": 0.3
+    },
+    "seed": 42
+  }
+}

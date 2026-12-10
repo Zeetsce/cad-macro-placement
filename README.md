@@ -11,7 +11,7 @@ C++17 / CMake 3.20+ / MSVC, GCC, Clang
 ## Сборка и запуск
 
 ```powershell
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -GNinja
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build --config Release
 
 # Запуск интерактивного интерфейса (если не передавать аргументы)
@@ -20,6 +20,8 @@ cmake --build build --config Release
 # Либо запуск в пакетном CLI-режиме с параметрами
 .\build\ga_sp_topology.exe --input data/sample_team1.json --output output.json --svg placement.svg
 ```
+
+В Windows для этих команд требуются `g++`, `cmake` и `ninja` в `PATH`. Если каталог `build` был настроен с другим компилятором, добавьте `--fresh` к первой команде (CMake 3.24+).
 
 При запуске без аргументов в интерактивном терминале Windows открывается встроенный TUI-интерфейс (подробнее в [описании TUI](docs/TUI_GUIDE.md)).
 

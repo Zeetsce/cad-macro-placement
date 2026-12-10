@@ -3,6 +3,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace core {
 
@@ -58,7 +60,15 @@ struct CadError {
         if (!field.empty()) {
             oss << ", field=" << field;
         }
-        oss << "): " << message;
+        oss << "): ";
+        for (unsigned char ch : message) {
+            if (ch < 0x20 || ch == 0x7f) {
+                constexpr char hex[] = "0123456789abcdef";
+                oss << "\\x" << hex[ch >> 4] << hex[ch & 0xf];
+            } else {
+                oss << static_cast<char>(ch);
+            }
+        }
         return oss.str();
     }
 };
@@ -66,16 +76,19 @@ struct CadError {
 class CadException : public std::runtime_error {
 public:
     explicit CadException(CadError err)
-        : std::runtime_error(err.message), error_(std::move(err)) {}
+        : std::runtime_error(err.message), errors_{std::move(err)} {}
 
     CadException(ErrorCode code, std::string stage, std::string field, std::string message)
-        : std::runtime_error(message),
-          error_{code, std::move(stage), std::move(field), std::move(message)} {}
+        : CadException(CadError{code, std::move(stage), std::move(field), std::move(message)}) {}
 
-    const CadError& error() const noexcept { return error_; }
+    explicit CadException(std::vector<CadError> errors)
+        : std::runtime_error(errors.at(0).message), errors_(std::move(errors)) {}
+
+    const CadError& error() const noexcept { return errors_.front(); }
+    const std::vector<CadError>& errors() const noexcept { return errors_; }
 
 private:
-    CadError error_;
+    std::vector<CadError> errors_;
 };
 
 } // namespace core

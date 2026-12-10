@@ -138,3 +138,8 @@ target_include_directories(test_cli_options PRIVATE
 )
 
 add_test(NAME test_cli_options COMMAND test_cli_options)
+
+add_test(NAME test_cli_input_errors COMMAND ${CMAKE_COMMAND}
+    "-DEXE=$<TARGET_FILE:ga_sp_topology>"
+    "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/invalid_multiple.json"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli_input_errors.cmake")

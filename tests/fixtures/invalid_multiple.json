@@ -1,0 +1,20 @@
+{
+  "design": { "chip_width": 0, "chip_height": "wide", "grid_size": -1 },
+  "blocks": [
+    { "id": "B1", "width": "ten", "height": 0, "weight": -1 },
+    { "id": "B1", "width": 10, "height": 10 },
+    { "width": 5, "height": 5 }
+  ],
+  "nets": [
+    { "net_id": false, "block_ids": ["B1", "B2", null, "B3"] },
+    { "net_id": "N2", "block_ids": "B1" }
+  ],
+  "ga_params": {
+    "population_size": "large",
+    "generations": 0,
+    "tournament_size": 60,
+    "mutation_prob": 1.5,
+    "fitness_weights": { "hpwl": -1, "area": "none" },
+    "crossover_type": "unknown"
+  }
+}

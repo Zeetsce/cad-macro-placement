@@ -1,0 +1,80 @@
+{
+  "design": {
+    "chip_width": 100,
+    "chip_height": 200,
+    "grid_size": 10,
+    "rotation_allowed": true
+  },
+  "blocks": [
+    {
+      "id": "Tall",
+      "width": 120,
+      "height": 90,
+      "rotation_allowed": true,
+      "weight": 1.0
+    },
+    {
+      "id": "Fixed",
+      "width": 60,
+      "height": 50,
+      "rotation_allowed": false,
+      "weight": 1.5
+    },
+    {
+      "id": "FillA",
+      "width": 40,
+      "height": 30,
+      "rotation_allowed": true,
+      "weight": 0.8
+    },
+    {
+      "id": "FillB",
+      "width": 30,
+      "height": 20,
+      "rotation_allowed": true,
+      "weight": 0.9
+    }
+  ],
+  "nets": [
+    {
+      "net_id": "N1",
+      "block_ids": [
+        "Tall",
+        "Fixed"
+      ]
+    },
+    {
+      "net_id": "N2",
+      "block_ids": [
+        "Tall",
+        "FillA"
+      ]
+    },
+    {
+      "net_id": "N3",
+      "block_ids": [
+        "Fixed",
+        "FillB"
+      ]
+    }
+  ],
+  "ga_params": {
+    "population_size": 50,
+    "generations": 100,
+    "crossover_type": "sequence_pair",
+    "mutation_types": [
+      "swap",
+      "rotate"
+    ],
+    "selection_method": "tournament",
+    "tournament_size": 3,
+    "crossover_probability": 0.8,
+    "mutation_probability": 0.15,
+    "elit_count": 2,
+    "fitness_weights": {
+      "hpwl": 0.7,
+      "area": 0.3
+    },
+    "seed": 42
+  }
+}

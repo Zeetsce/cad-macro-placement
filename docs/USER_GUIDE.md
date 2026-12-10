@@ -55,22 +55,9 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--pass
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
 
-# Установка Компонентов через SCOOP
-scoop install git cmake ninja
+# Установка Git, CMake, Ninja и GCC для Windows
+scoop install git cmake ninja mingw
 ```
-Если разработка ведется с использованием GCC или Clang вместо MSVC:
-1. Установите MSYS2: `winget install MSYS2.MSYS2 -e`
-2. В консоли MSYS2 установите тулчейн (GCC или Clang, CMake, Ninja):
-   ```bash
-   pacman -S mingw-w64-ucrt-x86_64-gcc
-   pacman -S mingw-w64-ucrt-x86_64-clang
-   pacman -S mingw-w64-ucrt-x86_64-cmake
-   pacman -S mingw-w64-ucrt-x86_64-ninja
-   ```
-3. Добавьте путь к бинарным файлам UCRT64 в пользовательский PATH Windows:
-   ```powershell
-   [System.Environment]::SetEnvironmentVariable("Path", [System.Environment]::GetEnvironmentVariable("Path","User") + ";C:\msys64\ucrt64\bin", "User")
-   ```
 
 ---
 
@@ -119,25 +106,9 @@ $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";"
 [System.Environment]::SetEnvironmentVariable("Path", [System.Environment]::GetEnvironmentVariable("Path","User") + ";C:\Tools\Ninja", "User")
 ```
 
-#### Проблема 3: Использование GCC / Clang (MinGW-w64 / MSYS2 UCRT64)
-Если разработка ведется с использованием GCC или Clang вместо MSVC:
-1. Установите MSYS2: `winget install MSYS2.MSYS2 -e`
-2. В консоли MSYS2 установите тулчейн (GCC или Clang, CMake, Ninja):
-   ```bash
-   pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-   ```
-3. Добавьте путь к бинарным файлам UCRT64 в пользовательский PATH Windows:
-   ```powershell
-   [System.Environment]::SetEnvironmentVariable("Path", [System.Environment]::GetEnvironmentVariable("Path","User") + ";C:\msys64\ucrt64\bin", "User")
-   ```
+#### Проблема 3: CMake запомнил путь к прежнему компилятору
 
-#### Проблема 4: Ошибка сборки через расширение VS Code CMake Tools (`clang-cl exited with code 1`)
-Если в VS Code установлено расширение **CMake Tools**, при вызове конфигурации (`Ctrl+Shift+P -> CMake: Configure`) может возникнуть ошибка, если расширение автоматически выбрало Kit `clang-cl`:
-- `clang-cl` — это интерфейс Clang, ориентированный на среду Microsoft Visual Studio (`libcmt.lib`). Без установленного Visual Studio C++ Build Tools линковщик завершится с ошибкой.
-- **Решение:** Нажмите в нижней строке состояния VS Code на имя текущего набора инструментов (Kit) либо вызовите `Ctrl+Shift+P` -> `CMake: Select a Kit` и выберите автономный тулчейн MSYS2:
-  - **`Clang ... x86_64-w64-windows-gnu` (ucrt64)**
-  - либо **`GCC ... x86_64-w64-mingw32` (ucrt64)**.
-После этого конфигурация и сборка по кнопке `Build` (или `F7`) пройдут штатно.
+После смены тулчейна добавьте `--fresh` к команде конфигурации (CMake 3.24+) или укажите новый каталог сборки. В VS Code выполните **CMake: Scan for Kits**, выберите GCC для `x86_64-w64-mingw32` через **CMake: Select a Kit**, затем выполните **CMake: Delete Cache and Reconfigure**.
 
 ---
 
@@ -147,7 +118,7 @@ $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";"
 
 ```powershell
 # 1. Конфигурация в режиме Release с генератором Ninja
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -GNinja
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 
 # 2. Компиляция всех компонентов (ядро, CLI, верификатор, тесты)
 cmake --build build --config Release

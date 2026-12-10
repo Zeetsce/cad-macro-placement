@@ -1,0 +1,90 @@
+{
+  "design": {
+    "chip_width": 1000,
+    "chip_height": 800,
+    "grid_size": 10,
+    "rotation_allowed": true
+  },
+  "blocks": [
+    {
+      "id": "V1",
+      "width": 100,
+      "height": 80,
+      "rotation_allowed": true,
+      "weight": 1.0
+    },
+    {
+      "id": "V2",
+      "width": 120,
+      "height": 60,
+      "rotation_allowed": true,
+      "weight": 1.0
+    },
+    {
+      "id": "NEG_W",
+      "width": -50,
+      "height": 40,
+      "rotation_allowed": false,
+      "weight": 1.0
+    },
+    {
+      "id": "NEG_H",
+      "width": 80,
+      "height": -30,
+      "rotation_allowed": false,
+      "weight": 1.0
+    },
+    {
+      "id": "ZERO_W",
+      "width": 0,
+      "height": 40,
+      "rotation_allowed": false,
+      "weight": 1.0
+    },
+    {
+      "id": "ZERO_H",
+      "width": 80,
+      "height": 0,
+      "rotation_allowed": false,
+      "weight": 1.0
+    },
+    {
+      "id": "FRAC",
+      "width": 33.7,
+      "height": 22.3,
+      "rotation_allowed": true,
+      "weight": 1.0
+    },
+    {
+      "id": "HEAVY",
+      "width": 90,
+      "height": 90,
+      "rotation_allowed": true,
+      "weight": "heavy"
+    }
+  ],
+  "nets": [
+    {
+      "net_id": "N1",
+      "block_ids": [
+        "V1",
+        "V2"
+      ]
+    },
+    {
+      "net_id": "N2",
+      "block_ids": [
+        "V1",
+        "NEG_W"
+      ]
+    },
+    {
+      "net_id": "N3",
+      "block_ids": [
+        "V2",
+        "HEAVY"
+      ]
+    }
+  ],
+  "ga_params": {}
+}

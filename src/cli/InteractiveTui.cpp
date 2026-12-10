@@ -17,6 +17,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 
 #include <windows.h>
 #include <commdlg.h>
@@ -33,6 +36,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -168,7 +172,7 @@ namespace {
         DWORD orig_mode_ { };
     };
 
-    enum class Screen { Main, Advanced, Tests };
+    enum class Screen { Main, Advanced, Tests, Errors };
 
     constexpr int main_item_count = 7;
     constexpr int advanced_item_count = 14;
@@ -187,8 +191,8 @@ namespace {
         double prog_hpwl = 0.0;
 
         bool has_result = false;
-        bool has_error = false;
-        std::string error_text;
+        std::vector<std::string> errors;
+        size_t error_offset = 0;
         PipelineSummary summary;
         std::string status_note = "Ready";
         std::string test_status = "Choose a test suite";
@@ -241,11 +245,15 @@ namespace {
         draw_card_row(out, W, st.main_sel == 4, "Advanced (GA & Debug)", "configure overrides ▸");
         draw_card_row(out, W, st.main_sel == 5, "Other (tests)", "fuzz / dataset suite ▸");
         out << "\n";
-        draw_card_row(out, W, st.main_sel == 6, st.running ? "Running placement..." : "Run placement", "", true);
+        const char* run_label = "Run placement";
+        if (st.running) {
+            run_label = st.prog_total > 0 ? "Running placement..." : "Loading input...";
+        }
+        draw_card_row(out, W, st.main_sel == 6, run_label, "", true);
         out << "\n";
 
-        if (st.running) {
-            const int pct = (st.prog_total > 0) ? (st.prog_gen * 100) / st.prog_total : 0;
+        if (st.running && st.prog_total > 0) {
+            const int pct = (st.prog_gen * 100) / st.prog_total;
             const int filled = (pct * 34) / 100;
             out << "\n  " << ACCENT << "[";
             for (int i = 0; i < 34; ++i)
@@ -253,10 +261,9 @@ namespace {
             out << "] " << TEXT << std::setw(3) << pct << "%  "
                 << DIM << "gen " << st.prog_gen << "/" << st.prog_total
                 << "  hpwl: " << std::fixed << std::setprecision(1) << st.prog_hpwl << RESET << "\n";
-        } else if (st.has_error) {
-            out << "\n";
-            out << "  " << RED << "● ERROR  " << RESET
-                << TEXT << truncate_left(st.error_text, W - 12) << RESET << "\n";
+        } else if (!st.errors.empty()) {
+            out << "  " << RED << st.errors.size() << " error(s)" << RESET
+                << "  Press e to view the report\n";
         } else if (st.has_result) {
             out << "\n";
             std::ostringstream line1;
@@ -344,7 +351,59 @@ namespace {
         out << "\n  " << DIM << "↑/↓ navigate   enter run   esc back" << RESET << "\n";
     }
 
-    void render_screen(const AppOptions& opts, const TuiState& st)
+    void render_errors(std::ostringstream& out, TuiState& st)
+    {
+        CONSOLE_SCREEN_BUFFER_INFO console{};
+        const bool has_size = GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &console) != 0;
+        const int columns = has_size ? console.srWindow.Right - console.srWindow.Left + 1 : 80;
+        const int rows = has_size ? console.srWindow.Bottom - console.srWindow.Top + 1 : 24;
+        const auto width = static_cast<size_t>(std::max(4, columns - 3));
+        const auto visible_rows = static_cast<size_t>(std::max(1, rows - 8));
+
+        std::vector<std::string> lines;
+        for (size_t i = 0; i < st.errors.size(); ++i) {
+            const std::string text = std::to_string(i + 1) + ". " + st.errors[i];
+            size_t start = 0;
+            size_t cells = 0;
+            size_t last_space = std::string::npos;
+            for (size_t pos = 0; pos < text.size();) {
+                const auto first_byte = static_cast<unsigned char>(text[pos]);
+                const size_t char_width = first_byte < 0x80 ? 1 : 2;
+                if (first_byte == ' ') {
+                    last_space = pos;
+                }
+                if (cells + char_width > width) {
+                    const bool at_space = last_space != std::string::npos && last_space > start;
+                    const size_t end = at_space ? last_space : pos;
+                    lines.push_back(text.substr(start, end - start));
+                    start = at_space ? end + 1 : end;
+                    pos = start;
+                    cells = 0;
+                    last_space = std::string::npos;
+                    continue;
+                }
+                do {
+                    ++pos;
+                } while (pos < text.size() && (static_cast<unsigned char>(text[pos]) & 0xc0) == 0x80);
+                cells += char_width;
+            }
+            if (start < text.size()) {
+                lines.push_back(text.substr(start));
+            }
+        }
+
+        const size_t last_offset = lines.size() > visible_rows ? lines.size() - visible_rows : 0;
+        st.error_offset = std::min(st.error_offset, last_offset);
+        const size_t end = std::min(st.error_offset + visible_rows, lines.size());
+        out << "  " << RED << "Run failed (" << st.errors.size() << " error(s))" << RESET << "\n\n";
+        for (size_t i = st.error_offset; i < end; ++i) {
+            out << "  " << TEXT << lines[i] << RESET << "\n";
+        }
+        out << "\n  " << DIM << "Lines " << st.error_offset + 1 << "-" << end << "/" << lines.size()
+            << "   ↑/↓ scroll   Home/End   Esc back" << RESET;
+    }
+
+    void render_screen(const AppOptions& opts, TuiState& st)
     {
         std::ostringstream out;
         out << "\x1b[H\x1b[2J\n";
@@ -353,6 +412,8 @@ namespace {
             title = "advanced";
         } else if (st.screen == Screen::Tests) {
             title = "tests";
+        } else if (st.screen == Screen::Errors) {
+            title = "errors";
         }
         out << "  " << BOLD << TEXT << "ga_sp_topology" << RESET
             << DIM << "  ·  VLSI Macro Placement" << RESET
@@ -362,8 +423,10 @@ namespace {
             render_main(out, opts, st);
         } else if (st.screen == Screen::Advanced) {
             render_advanced(out, opts, st);
-        } else {
+        } else if (st.screen == Screen::Tests) {
             render_tests(out, st);
+        } else {
+            render_errors(out, st);
         }
         std::cout << out.str() << std::flush;
     }
@@ -442,9 +505,9 @@ namespace {
     {
         st.running = true;
         st.has_result = false;
-        st.has_error = false;
-        st.error_text.clear();
-        st.status_note = "Executing GA placement and independent verifier...";
+        st.errors.clear();
+        st.error_offset = 0;
+        st.status_note = "Loading input and preparing placement...";
         auto progress = show_progress(opts, st);
         render_screen(opts, st);
         try {
@@ -452,12 +515,15 @@ namespace {
             st.has_result = true;
             st.status_note = "Completed and verified";
         } catch (const core::CadException& e) {
-            st.has_error = true;
-            st.error_text = e.error().to_terminal_string();
-            st.status_note = "Run failed (see error box above)";
+            for (const auto& error : e.errors()) {
+                st.errors.push_back(error.to_terminal_string());
+            }
         } catch (const std::exception& e) {
-            st.has_error = true;
-            st.error_text = e.what();
+            const core::CadError error{core::ErrorCode::INTERNAL_ERROR, "internal", "", e.what()};
+            st.errors.push_back(error.to_terminal_string());
+        }
+        if (!st.errors.empty()) {
+            st.screen = Screen::Errors;
             st.status_note = "Run failed";
         }
         st.running = false;
@@ -649,8 +715,16 @@ int run_interactive_tui(AppOptions& opts)
                 st.main_sel = (st.main_sel + main_item_count + step) % main_item_count;
             } else if (st.screen == Screen::Advanced) {
                 st.adv_sel = (st.adv_sel + advanced_item_count + step) % advanced_item_count;
-            } else {
+            } else if (st.screen == Screen::Tests) {
                 st.test_sel = (st.test_sel + test_item_count + step) % test_item_count;
+            } else if (ext == 71) {
+                st.error_offset = 0;
+            } else if (ext == 79) {
+                st.error_offset = std::numeric_limits<size_t>::max();
+            } else if (step > 0) {
+                ++st.error_offset;
+            } else if (step < 0 && st.error_offset > 0) {
+                --st.error_offset;
             }
             continue;
         }
@@ -673,6 +747,8 @@ int run_interactive_tui(AppOptions& opts)
             if (ch == ' ' && st.main_sel == 3) {
                 opts.no_svg = !opts.no_svg;
                 st.status_note = opts.no_svg ? "SVG export disabled" : "SVG export enabled";
+            } else if ((ch == 'e' || ch == 'E') && !st.errors.empty()) {
+                st.screen = Screen::Errors;
             } else if ((ch == 'o' || ch == 'O') && st.has_result && st.summary.svg_written) {
                 if (open_file_in_os(opts.svg_file)) {
                     st.status_note = "Opened " + opts.svg_file;
@@ -682,7 +758,12 @@ int run_interactive_tui(AppOptions& opts)
             } else if (ch == '\r') {
                 switch (st.main_sel) {
                 case 0:
-                    st.status_note = pick_json_file(opts.input_file) ? "Input file updated" : "Cancelled";
+                    if (pick_json_file(opts.input_file)) {
+                        st.errors.clear();
+                        st.status_note = "Input file updated";
+                    } else {
+                        st.status_note = "Cancelled";
+                    }
                     break;
                 case 1: {
                     std::string dir = get_output_dir_display(opts);
@@ -727,7 +808,7 @@ int run_interactive_tui(AppOptions& opts)
                     run_test_action(opts, st);
                 }
             }
-        } else {
+        } else if (st.screen == Screen::Advanced) {
             if (ch == '\r' || ch == ' ') {
                 switch (st.adv_sel) {
                 case 0:

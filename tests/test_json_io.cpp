@@ -157,8 +157,11 @@ static bool test_error_handling() {
         io::JsonIO::parse_input_string("{ invalid json syntax }");
         std::cerr << "[FAIL] Expected exception for syntax error, but none was thrown!" << std::endl;
         return false;
-    } catch (const std::runtime_error&) {
-        // Ожидаемо
+    } catch (const core::CadException& e) {
+        if (e.errors().size() != 1 || e.error().code != core::ErrorCode::JSON_SYNTAX_ERROR) {
+            std::cerr << "[FAIL] Expected a single JSON syntax diagnostic\n";
+            return false;
+        }
     }
 
     // 2. Ссылка на несуществующий блок в цепи
@@ -260,6 +263,54 @@ static bool test_error_handling() {
     return true;
 }
 
+static bool test_multiple_input_errors() {
+    using core::ErrorCode;
+    const std::vector<std::pair<std::string, ErrorCode>> expected = {
+        {"design.chip_width", ErrorCode::VALIDATION_INVALID_CHIP},
+        {"design.chip_height", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"design.grid_size", ErrorCode::VALIDATION_INVALID_CHIP},
+        {"blocks[0].width", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"blocks[0].height", ErrorCode::VALIDATION_INVALID_BLOCK},
+        {"blocks[0].weight", ErrorCode::VALIDATION_INVALID_BLOCK},
+        {"blocks[1].id", ErrorCode::VALIDATION_INVALID_BLOCK},
+        {"blocks[2].id", ErrorCode::SCHEMA_MISSING_FIELD},
+        {"nets[0].net_id", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"nets[0].block_ids[1]", ErrorCode::VALIDATION_INVALID_NET},
+        {"nets[0].block_ids[2]", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"nets[0].block_ids[3]", ErrorCode::VALIDATION_INVALID_NET},
+        {"nets[1].block_ids", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"ga_params.population_size", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"ga_params.generations", ErrorCode::VALIDATION_INVALID_GA_CONFIG},
+        {"ga_params.mutation_prob", ErrorCode::VALIDATION_INVALID_GA_CONFIG},
+        {"ga_params.fitness_weights.hpwl", ErrorCode::VALIDATION_INVALID_GA_CONFIG},
+        {"ga_params.fitness_weights.area", ErrorCode::SCHEMA_TYPE_MISMATCH},
+        {"ga_params.crossover_type", ErrorCode::VALIDATION_INVALID_GA_CONFIG}
+    };
+    try {
+        io::JsonIO::parse_input_file("tests/fixtures/invalid_multiple.json");
+    } catch (const core::CadException& e) {
+        const auto& errors = e.errors();
+        if (errors.size() != expected.size()) {
+            std::cerr << "[FAIL] Expected " << expected.size() << " input errors, got " << errors.size() << '\n';
+            for (const auto& error : errors) {
+                std::cerr << error.to_terminal_string() << '\n';
+            }
+            return false;
+        }
+        for (size_t i = 0; i < errors.size(); ++i) {
+            if (errors[i].field != expected[i].first || errors[i].code != expected[i].second) {
+                std::cerr << "[FAIL] Expected diagnostic for " << expected[i].first
+                          << ", got " << errors[i].to_terminal_string() << '\n';
+                return false;
+            }
+        }
+        std::cout << "[PASS] Collected " << errors.size() << " input errors across all four sections\n";
+        return true;
+    }
+    std::cerr << "[FAIL] Accepted file with multiple input errors\n";
+    return false;
+}
+
 static bool test_svg_exporter() {
     core::InputContext context;
     context.chip = {200.0, 200.0, 10.0, false};
@@ -305,6 +356,7 @@ int main() {
     if (!test_parse_sample_file()) return EXIT_FAILURE;
     if (!test_output_serialization()) return EXIT_FAILURE;
     if (!test_error_handling()) return EXIT_FAILURE;
+    if (!test_multiple_input_errors()) return EXIT_FAILURE;
     if (!test_svg_exporter()) return EXIT_FAILURE;
 
     std::cout << "[PASS] All test_json_io scenarios passed successfully." << std::endl;

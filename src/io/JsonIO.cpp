@@ -4,8 +4,8 @@
 #include <array>
 #include <cmath>
 #include <fstream>
-#include <sstream>
-#include <stdexcept>
+#include <limits>
+#include <optional>
 
 #include "nlohmann/json.hpp"
 
@@ -13,24 +13,14 @@ namespace io {
 
 namespace {
 
+using core::ErrorCode;
+using Errors = std::vector<core::CadError>;
+using Json = nlohmann::json;
+
 constexpr size_t kMaxJsonDepth = 256;
 constexpr double kMaxDimensionValue = 1e100;
 constexpr double kMinGridSize = 1e-7;
 constexpr double kGeometryEps = 1e-7;
-
-std::string id_value_to_string(const nlohmann::json& val, const std::string& field_path) {
-    if (val.is_string()) {
-        return val.get<std::string>();
-    }
-    if (val.is_number_integer()) {
-        return std::to_string(val.get<int64_t>());
-    }
-    throw core::CadException(
-        core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-        "schema",
-        field_path,
-        "Identifier must be a string or integer");
-}
 
 void validate_json_limits(const std::string& json_str) {
     size_t depth = 0;
@@ -54,438 +44,338 @@ void validate_json_limits(const std::string& json_str) {
         } else if (ch == '{' || ch == '[') {
             ++depth;
             if (depth > kMaxJsonDepth) {
-                throw core::CadException(
-                    core::ErrorCode::JSON_DEPTH_EXCEEDED,
-                    "schema",
-                    "input",
+                throw core::CadException(ErrorCode::JSON_DEPTH_EXCEEDED, "schema", "input",
                     "JSON nesting depth exceeds maximum allowed limit (256)");
             }
-        } else if (ch == '}' || ch == ']') {
-            if (depth > 0) {
-                --depth;
-            }
+        } else if ((ch == '}' || ch == ']') && depth > 0) {
+            --depth;
         }
     }
 }
 
-double require_finite_number(
-    const nlohmann::json& obj,
-    const char* key,
-    const std::string& field_path) {
-    if (!obj.contains(key)) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_MISSING_FIELD,
-            "schema",
-            field_path,
-            std::string("Missing required field: ") + field_path);
+std::optional<std::string> read_id(const Json& value, const std::string& field, Errors& errors) {
+    if (value.is_string()) {
+        return value.get<std::string>();
     }
-    if (!obj[key].is_number()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-            "schema",
-            field_path,
-            std::string("Field must be a number: ") + field_path);
+    if (value.is_number_unsigned()) {
+        return std::to_string(value.get<uint64_t>());
     }
-    const double val = obj[key].get<double>();
-    if (!std::isfinite(val)) {
-        throw core::CadException(
-            core::ErrorCode::VALIDATION_INVALID_CHIP,
-            "validation",
-            field_path,
-            std::string("Field must be finite: ") + field_path);
+    if (value.is_number_integer()) {
+        return std::to_string(value.get<int64_t>());
     }
-    return val;
+    errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field,
+        "Identifier must be a string or integer"});
+    return std::nullopt;
 }
 
-int require_integer(const nlohmann::json& val, const std::string& field_path) {
-    if (!val.is_number_integer()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-            "schema",
-            field_path,
-            std::string("Field must be an integer: ") + field_path);
+std::optional<double> read_number(const Json& object, const char* key, const std::string& field,
+    Errors& errors, ErrorCode code, double min, double max, const char* range_message) {
+    const auto value = object.find(key);
+    if (value == object.end()) {
+        errors.push_back({ErrorCode::SCHEMA_MISSING_FIELD, "schema", field, "Missing required field"});
+        return std::nullopt;
     }
-    const int64_t v = val.get<int64_t>();
-    if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max()) {
-        throw core::CadException(
-            core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-            "validation",
-            field_path,
-            std::string("Integer out of 32-bit range: ") + field_path);
+    if (!value->is_number()) {
+        errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field, "Field must be a number"});
+        return std::nullopt;
     }
-    return static_cast<int>(v);
+    const double number = value->get<double>();
+    if (!std::isfinite(number) || number < min || number > max) {
+        errors.push_back({code, "validation", field, range_message});
+        return std::nullopt;
+    }
+    return number;
 }
 
-void parse_design(const nlohmann::json& root, core::InputContext& context) {
+std::optional<int> read_ga_integer(const Json& ga, const char* key, int default_value,
+    int min, const char* range_message, Errors& errors) {
+    const auto value = ga.find(key);
+    if (value == ga.end()) {
+        return default_value;
+    }
+    const std::string field = std::string("ga_params.") + key;
+    if (!value->is_number_integer()) {
+        errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field, "Field must be an integer"});
+        return std::nullopt;
+    }
+    if ((value->is_number_unsigned() && value->get<uint64_t>() > std::numeric_limits<int>::max()) ||
+        value->get<int64_t>() > std::numeric_limits<int>::max() ||
+        value->get<int64_t>() < std::numeric_limits<int>::min()) {
+        errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", field,
+            "Integer out of 32-bit range"});
+        return std::nullopt;
+    }
+    const int number = value->get<int>();
+    if (number < min) {
+        errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", field, range_message});
+        return std::nullopt;
+    }
+    return number;
+}
+
+std::optional<bool> read_rotation(const Json& object, const std::string& field,
+    std::optional<bool> default_value, Errors& errors) {
+    const auto value = object.find("rotation_allowed");
+    if (value == object.end()) {
+        return default_value;
+    }
+    if (!value->is_boolean()) {
+        errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field, "Field must be a boolean"});
+        return std::nullopt;
+    }
+    return value->get<bool>();
+}
+
+std::optional<bool> parse_design(const Json& root, core::ChipSpec& chip, Errors& errors) {
     if (!root.contains("design") || !root["design"].is_object()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_MISSING_FIELD,
-            "schema",
-            "design",
-            "Missing or invalid 'design' object in input JSON");
+        errors.push_back({ErrorCode::SCHEMA_MISSING_FIELD, "schema", "design",
+            "Missing or invalid 'design' object in input JSON"});
+        return std::nullopt;
     }
     const auto& design = root["design"];
-    context.chip.width = require_finite_number(design, "chip_width", "design.chip_width");
-    context.chip.height = require_finite_number(design, "chip_height", "design.chip_height");
-    if (context.chip.width <= 0.0 || context.chip.width > kMaxDimensionValue ||
-        context.chip.height <= 0.0 || context.chip.height > kMaxDimensionValue) {
-        throw core::CadException(
-            core::ErrorCode::VALIDATION_INVALID_CHIP,
-            "validation",
-            "design",
-            "chip_width and chip_height must be in (0, 1e100]");
-    }
-
+    const double positive_min = std::numeric_limits<double>::denorm_min();
+    chip.width = read_number(design, "chip_width", "design.chip_width", errors,
+        ErrorCode::VALIDATION_INVALID_CHIP, positive_min, kMaxDimensionValue,
+        "Chip width must be in (0, 1e100]").value_or(0.0);
+    chip.height = read_number(design, "chip_height", "design.chip_height", errors,
+        ErrorCode::VALIDATION_INVALID_CHIP, positive_min, kMaxDimensionValue,
+        "Chip height must be in (0, 1e100]").value_or(0.0);
     if (design.contains("grid_size")) {
-        context.chip.grid_size = require_finite_number(design, "grid_size", "design.grid_size");
-        if (context.chip.grid_size < kMinGridSize || context.chip.grid_size > kMaxDimensionValue) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_CHIP,
-                "validation",
-                "design.grid_size",
-                "grid_size must be in [1e-7, 1e100]");
-        }
+        chip.grid_size = read_number(design, "grid_size", "design.grid_size", errors,
+            ErrorCode::VALIDATION_INVALID_CHIP, kMinGridSize, kMaxDimensionValue,
+            "Grid size must be in [1e-7, 1e100]").value_or(chip.grid_size);
     }
-    if (design.contains("rotation_allowed")) {
-        if (!design["rotation_allowed"].is_boolean()) {
-            throw core::CadException(
-                core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                "schema",
-                "design.rotation_allowed",
-                "design.rotation_allowed must be a boolean");
-        }
-        context.chip.rotation_allowed = design["rotation_allowed"].get<bool>();
-    }
-
+    const auto rotation = read_rotation(design, "design.rotation_allowed", chip.rotation_allowed, errors);
+    chip.rotation_allowed = rotation.value_or(false);
+    return rotation;
 }
 
-void parse_blocks(const nlohmann::json& root, core::InputContext& context) {
+bool parse_blocks(const Json& root, core::InputContext& context, std::optional<bool> chip_rotation,
+    Errors& errors) {
     if (!root.contains("blocks") || !root["blocks"].is_array() || root["blocks"].empty()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_MISSING_FIELD,
-            "schema",
-            "blocks",
-            "Missing, invalid, or empty 'blocks' array in input JSON");
+        errors.push_back({ErrorCode::SCHEMA_MISSING_FIELD, "schema", "blocks",
+            "Missing, invalid, or empty 'blocks' array in input JSON"});
+        return false;
     }
 
-    double total_blocks_area = 0.0;
-    int block_idx = 0;
-    for (const auto& b : root["blocks"]) {
-        const std::string prefix = "blocks[" + std::to_string(block_idx) + "]";
-        if (!b.is_object()) {
-            throw core::CadException(
-                core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                "schema",
-                prefix,
-                "Block entry must be a JSON object");
-        }
-        if (!b.contains("id")) {
-            throw core::CadException(
-                core::ErrorCode::SCHEMA_MISSING_FIELD,
-                "schema",
-                prefix + ".id",
-                "Block definition missing 'id'");
-        }
-
-        const std::string name = id_value_to_string(b["id"], prefix + ".id");
-        if (name.empty()) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_BLOCK,
-                "validation",
-                prefix + ".id",
-                "Block id must not be empty");
-        }
-        if (context.block_name_to_index.find(name) != context.block_name_to_index.end()) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_BLOCK,
-                "validation",
-                prefix + ".id",
-                "Duplicate block id in input JSON: " + name);
+    const auto& blocks = root["blocks"];
+    const auto& chip = context.chip;
+    const bool chip_dimensions_valid = chip.width > 0.0 && chip.height > 0.0;
+    const double positive_min = std::numeric_limits<double>::denorm_min();
+    double total_area = 0.0;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        const auto& entry = blocks[i];
+        const std::string field = "blocks[" + std::to_string(i) + "]";
+        if (!entry.is_object()) {
+            errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field,
+                "Block entry must be a JSON object"});
+            continue;
         }
 
         core::BlockData block;
-        block.id = block_idx;
-        block.width = require_finite_number(b, "width", prefix + ".width");
-        block.height = require_finite_number(b, "height", prefix + ".height");
-        if (block.width <= 0.0 || block.width > kMaxDimensionValue ||
-            block.height <= 0.0 || block.height > kMaxDimensionValue) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_BLOCK,
-                "validation",
-                prefix,
-                "Block dimensions must be in (0, 1e100] for block: " + name);
-        }
-
-        if (b.contains("rotation_allowed")) {
-            if (!b["rotation_allowed"].is_boolean()) {
-                throw core::CadException(
-                    core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                    "schema",
-                    prefix + ".rotation_allowed",
-                    "Block rotation_allowed must be a boolean");
-            }
-            block.rotation_allowed = b["rotation_allowed"].get<bool>();
+        block.id = static_cast<int>(i);
+        const auto id = entry.find("id");
+        std::optional<std::string> name;
+        if (id == entry.end()) {
+            errors.push_back({ErrorCode::SCHEMA_MISSING_FIELD, "schema", field + ".id",
+                "Block definition missing 'id'"});
         } else {
-            block.rotation_allowed = context.chip.rotation_allowed;
+            name = read_id(*id, field + ".id", errors);
+        }
+        if (name && name->empty()) {
+            errors.push_back({ErrorCode::VALIDATION_INVALID_BLOCK, "validation", field + ".id",
+                "Block id must not be empty"});
+        } else if (name && !context.block_name_to_index.emplace(*name, block.id).second) {
+            errors.push_back({ErrorCode::VALIDATION_INVALID_BLOCK, "validation", field + ".id",
+                "Duplicate block id in input JSON: " + *name});
         }
 
-        if (b.contains("weight")) {
-            block.weight = require_finite_number(b, "weight", prefix + ".weight");
-            if (block.weight <= 0.0 || block.weight > kMaxDimensionValue) {
-                throw core::CadException(
-                    core::ErrorCode::VALIDATION_INVALID_BLOCK,
-                    "validation",
-                    prefix + ".weight",
-                    "Block weight must be strictly positive (0, 1e100] for block: " + name);
+        const auto width = read_number(entry, "width", field + ".width", errors,
+            ErrorCode::VALIDATION_INVALID_BLOCK, positive_min, kMaxDimensionValue,
+            "Block width must be in (0, 1e100]");
+        const auto height = read_number(entry, "height", field + ".height", errors,
+            ErrorCode::VALIDATION_INVALID_BLOCK, positive_min, kMaxDimensionValue,
+            "Block height must be in (0, 1e100]");
+        const auto rotation = read_rotation(entry, field + ".rotation_allowed", chip_rotation, errors);
+        block.rotation_allowed = rotation.value_or(false);
+        if (entry.contains("weight")) {
+            block.weight = read_number(entry, "weight", field + ".weight", errors,
+                ErrorCode::VALIDATION_INVALID_BLOCK, positive_min, kMaxDimensionValue,
+                "Block weight must be in (0, 1e100]").value_or(block.weight);
+        }
+
+        if (width && height) {
+            block.width = *width;
+            block.height = *height;
+            total_area += *width * *height;
+            // При неизвестном флаге проверяем, помещается ли блок хотя бы при повороте.
+            const bool may_rotate = chip_rotation.value_or(true) && rotation.value_or(true);
+            const bool fits_normal = *width <= chip.width + kGeometryEps && *height <= chip.height + kGeometryEps;
+            const bool fits_rotated = may_rotate && *height <= chip.width + kGeometryEps &&
+                *width <= chip.height + kGeometryEps;
+            if (chip_dimensions_valid && !fits_normal && !fits_rotated) {
+                errors.push_back({ErrorCode::VALIDATION_INFEASIBLE_DESIGN, "validation", field,
+                    "Block exceeds chip dimensions even with allowed rotation"});
             }
-        } else {
-            block.weight = 1.0;
         }
-
-        // Проверка физической вместимости блока на кристалл до запуска ГА
-        const bool can_rotate = context.chip.rotation_allowed && block.rotation_allowed;
-        const bool fits_normal = (block.width <= context.chip.width + kGeometryEps) &&
-                                 (block.height <= context.chip.height + kGeometryEps);
-        const bool fits_rotated = can_rotate &&
-                                  (block.height <= context.chip.width + kGeometryEps) &&
-                                  (block.width <= context.chip.height + kGeometryEps);
-        if (!fits_normal && !fits_rotated) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INFEASIBLE_DESIGN,
-                "validation",
-                prefix,
-                "Block '" + name + "' exceeds chip dimensions even with allowed rotation");
-        }
-        total_blocks_area += block.width * block.height;
-
         context.blocks.push_back(block);
-        context.index_to_block_name.push_back(name);
-        context.block_name_to_index[name] = block_idx;
-        ++block_idx;
+        context.index_to_block_name.push_back(name.value_or(""));
     }
-
-    const double chip_area = context.chip.width * context.chip.height;
-    if (std::isfinite(chip_area) && std::isfinite(total_blocks_area) &&
-        total_blocks_area > chip_area + kGeometryEps) {
-        throw core::CadException(
-            core::ErrorCode::VALIDATION_INFEASIBLE_DESIGN,
-            "validation",
-            "blocks",
-            "Total area of all blocks exceeds chip area");
+    if (chip_dimensions_valid && total_area > chip.width * chip.height + kGeometryEps) {
+        errors.push_back({ErrorCode::VALIDATION_INFEASIBLE_DESIGN, "validation", "blocks",
+            "Total area of all blocks exceeds chip area"});
     }
-
+    return true;
 }
 
-void parse_nets(const nlohmann::json& root, core::InputContext& context) {
-    if (root.contains("nets")) {
-        if (!root["nets"].is_array()) {
-            throw core::CadException(
-                core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                "schema",
-                "nets",
-                "'nets' section must be an array");
+void parse_nets(const Json& root, core::InputContext& context, bool blocks_available, Errors& errors) {
+    if (!root.contains("nets")) {
+        return;
+    }
+    const auto& nets = root["nets"];
+    if (!nets.is_array()) {
+        errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "nets", "'nets' section must be an array"});
+        return;
+    }
+
+    for (size_t i = 0; i < nets.size(); ++i) {
+        const auto& entry = nets[i];
+        const std::string field = "nets[" + std::to_string(i) + "]";
+        if (!entry.is_object()) {
+            errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field, "Net entry must be a JSON object"});
+            continue;
+        }
+        std::string name = std::to_string(i);
+        if (entry.contains("net_id")) {
+            name = read_id(entry["net_id"], field + ".net_id", errors).value_or(name);
         }
 
-        int net_idx = 0;
-        for (const auto& n : root["nets"]) {
-            const std::string net_prefix = "nets[" + std::to_string(net_idx) + "]";
-            if (!n.is_object()) {
-                throw core::CadException(
-                    core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                    "schema",
-                    net_prefix,
-                    "Net entry must be a JSON object");
-            }
-
-            std::string net_name = n.contains("net_id")
-                ? id_value_to_string(n["net_id"], net_prefix + ".net_id")
-                : std::to_string(net_idx);
-
-            core::NetData net;
-            net.id = net_idx;
-
-            if (n.contains("block_ids")) {
-                if (!n["block_ids"].is_array()) {
-                    throw core::CadException(
-                        core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                        "schema",
-                        net_prefix + ".block_ids",
-                        "'block_ids' must be an array");
-                }
-                for (size_t pin_idx = 0; pin_idx < n["block_ids"].size(); ++pin_idx) {
-                    const std::string blk_name = id_value_to_string(
-                        n["block_ids"][pin_idx],
-                        net_prefix + ".block_ids[" + std::to_string(pin_idx) + "]");
-                    auto it = context.block_name_to_index.find(blk_name);
-                    if (it == context.block_name_to_index.end()) {
-                        throw core::CadException(
-                            core::ErrorCode::VALIDATION_INVALID_NET,
-                            "validation",
-                            net_prefix + ".block_ids",
-                            "Net references unknown block id: " + blk_name);
+        core::NetData net;
+        net.id = static_cast<int>(i);
+        if (entry.contains("block_ids")) {
+            const auto& pins = entry["block_ids"];
+            if (!pins.is_array()) {
+                errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", field + ".block_ids",
+                    "'block_ids' must be an array"});
+            } else {
+                for (size_t j = 0; j < pins.size(); ++j) {
+                    const std::string pin_field = field + ".block_ids[" + std::to_string(j) + "]";
+                    const auto block_name = read_id(pins[j], pin_field, errors);
+                    if (!block_name) {
+                        continue;
                     }
-                    net.connected_block_ids.push_back(it->second);
+                    const auto block = context.block_name_to_index.find(*block_name);
+                    if (block != context.block_name_to_index.end()) {
+                        net.connected_block_ids.push_back(block->second);
+                    } else if (blocks_available) {
+                        errors.push_back({ErrorCode::VALIDATION_INVALID_NET, "validation", pin_field,
+                            "Net references unknown block id: " + *block_name});
+                    }
                 }
             }
-
-            context.nets.push_back(net);
-            context.index_to_net_name.push_back(net_name);
-            ++net_idx;
         }
+        context.nets.push_back(std::move(net));
+        context.index_to_net_name.push_back(std::move(name));
     }
-
 }
 
-void parse_ga_params(const nlohmann::json& root, core::InputContext& context) {
-    if (root.contains("ga_params")) {
-        if (!root["ga_params"].is_object()) {
-            throw core::CadException(
-                core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                "schema",
-                "ga_params",
-                "'ga_params' section must be a JSON object");
-        }
-        const auto& ga = root["ga_params"];
+void parse_ga_params(const Json& root, core::GAConfig& config, Errors& errors) {
+    if (!root.contains("ga_params")) {
+        return;
+    }
+    const auto& ga = root["ga_params"];
+    if (!ga.is_object()) {
+        errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "ga_params",
+            "'ga_params' section must be a JSON object"});
+        return;
+    }
 
-        if (ga.contains("population_size")) {
-            context.ga_config.population_size = require_integer(ga["population_size"], "ga_params.population_size");
-        }
-        if (ga.contains("generations")) {
-            context.ga_config.generations = require_integer(ga["generations"], "ga_params.generations");
-        }
-        if (ga.contains("tournament_size")) {
-            context.ga_config.tournament_size = require_integer(ga["tournament_size"], "ga_params.tournament_size");
-        }
-        if (ga.contains("elit_count")) {
-            context.ga_config.elit_count = require_integer(ga["elit_count"], "ga_params.elit_count");
-        }
+    const auto population = read_ga_integer(ga, "population_size", config.population_size, 4,
+        "Population size must be >= 4", errors);
+    const auto generations = read_ga_integer(ga, "generations", config.generations, 1,
+        "Generations must be >= 1", errors);
+    const auto tournament = read_ga_integer(ga, "tournament_size", config.tournament_size, 2,
+        "Tournament size must be >= 2", errors);
+    const auto elit = read_ga_integer(ga, "elit_count", config.elit_count, 0,
+        "Elit count must be >= 0", errors);
+    if (population && tournament && *tournament > *population) {
+        errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", "ga_params.tournament_size",
+            "Tournament size must be <= population size"});
+    }
+    if (population && elit && *elit >= *population) {
+        errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", "ga_params.elit_count",
+            "Elit count must be < population size"});
+    }
+    config.population_size = population.value_or(config.population_size);
+    config.generations = generations.value_or(config.generations);
+    config.tournament_size = tournament.value_or(config.tournament_size);
+    config.elit_count = elit.value_or(config.elit_count);
 
-        if (ga.contains("crossover_probability")) {
-            context.ga_config.crossover_prob = require_finite_number(ga, "crossover_probability", "ga_params.crossover_probability");
-        } else if (ga.contains("crossover_prob")) {
-            context.ga_config.crossover_prob = require_finite_number(ga, "crossover_prob", "ga_params.crossover_prob");
+    const auto read_probability = [&](const char* key, const char* alias, double default_value) {
+        const char* selected = ga.contains(key) ? key : alias;
+        if (!ga.contains(selected)) {
+            return default_value;
         }
-        if (ga.contains("mutation_probability")) {
-            context.ga_config.mutation_prob = require_finite_number(ga, "mutation_probability", "ga_params.mutation_probability");
-        } else if (ga.contains("mutation_prob")) {
-            context.ga_config.mutation_prob = require_finite_number(ga, "mutation_prob", "ga_params.mutation_prob");
-        }
+        return read_number(ga, selected, std::string("ga_params.") + selected, errors,
+            ErrorCode::VALIDATION_INVALID_GA_CONFIG, 0.0, 1.0,
+            "Probability must be in [0, 1]").value_or(default_value);
+    };
+    config.crossover_prob = read_probability("crossover_probability", "crossover_prob", config.crossover_prob);
+    config.mutation_prob = read_probability("mutation_probability", "mutation_prob", config.mutation_prob);
 
-        if (ga.contains("fitness_weights")) {
-            if (!ga["fitness_weights"].is_object()) {
-                throw core::CadException(
-                    core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                    "schema",
-                    "ga_params.fitness_weights",
-                    "'ga_params.fitness_weights' must be an object");
+    if (ga.contains("fitness_weights")) {
+        const auto& weights = ga["fitness_weights"];
+        if (!weights.is_object()) {
+            errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "ga_params.fitness_weights",
+                "'ga_params.fitness_weights' must be an object"});
+        } else {
+            const auto read_weight = [&](const char* key, double default_value) -> std::optional<double> {
+                if (!weights.contains(key)) {
+                    return default_value;
+                }
+                return read_number(weights, key, std::string("ga_params.fitness_weights.") + key, errors,
+                    ErrorCode::VALIDATION_INVALID_GA_CONFIG, 0.0, std::numeric_limits<double>::max(),
+                    "Fitness weight must be non-negative");
+            };
+            const auto hpwl = read_weight("hpwl", config.hpwl_weight);
+            const auto area = read_weight("area", config.area_weight);
+            if (hpwl && area && *hpwl == 0.0 && *area == 0.0) {
+                errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", "ga_params.fitness_weights",
+                    "Fitness weights must sum to > 0"});
             }
-            const auto& fw = ga["fitness_weights"];
-            if (fw.contains("hpwl")) {
-                context.ga_config.hpwl_weight = require_finite_number(fw, "hpwl", "ga_params.fitness_weights.hpwl");
-            }
-            if (fw.contains("area")) {
-                context.ga_config.area_weight = require_finite_number(fw, "area", "ga_params.fitness_weights.area");
-            }
-        }
-
-        if (ga.contains("selection_method")) {
-            if (!ga["selection_method"].is_string()) {
-                throw core::CadException(
-                    core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                    "schema",
-                    "ga_params.selection_method",
-                    "selection_method must be a string");
-            }
-            const std::string sm = ga["selection_method"].get<std::string>();
-            if (sm == "roulette") {
-                context.ga_config.selection = core::SelectionMethod::ROULETTE;
-            } else if (sm == "tournament") {
-                context.ga_config.selection = core::SelectionMethod::TOURNAMENT;
-            } else {
-                throw core::CadException(
-                    core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                    "validation",
-                    "ga_params.selection_method",
-                    "Unknown selection_method: " + sm);
-            }
-        }
-
-        if (ga.contains("crossover_type")) {
-            if (!ga["crossover_type"].is_string()) {
-                throw core::CadException(
-                    core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-                    "schema",
-                    "ga_params.crossover_type",
-                    "crossover_type must be a string");
-            }
-            const std::string ct = ga["crossover_type"].get<std::string>();
-            if (ct == "pmx" || ct == "partially_mapped_crossover") {
-                context.ga_config.crossover = core::CrossoverType::PARTIALLY_MAPPED_CROSSOVER;
-            } else if (ct == "sequence_pair" || ct == "ox" || ct == "order_crossover") {
-                context.ga_config.crossover = core::CrossoverType::ORDER_CROSSOVER;
-            } else {
-                throw core::CadException(
-                    core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                    "validation",
-                    "ga_params.crossover_type",
-                    "Unknown crossover_type: " + ct);
-            }
-        }
-
-        if (context.ga_config.population_size < 4) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.population_size",
-                "ga_params.population_size must be >= 4");
-        }
-        if (context.ga_config.generations < 1) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.generations",
-                "ga_params.generations must be >= 1");
-        }
-        if (context.ga_config.tournament_size < 2 ||
-            context.ga_config.tournament_size > context.ga_config.population_size) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.tournament_size",
-                "ga_params.tournament_size must be in [2, population_size]");
-        }
-        if (context.ga_config.elit_count < 0 ||
-            context.ga_config.elit_count >= context.ga_config.population_size) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.elit_count",
-                "ga_params.elit_count must be in [0, population_size - 1]");
-        }
-        if (context.ga_config.crossover_prob < 0.0 || context.ga_config.crossover_prob > 1.0) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.crossover_probability",
-                "ga_params.crossover_probability must be in [0.0, 1.0]");
-        }
-        if (context.ga_config.mutation_prob < 0.0 || context.ga_config.mutation_prob > 1.0) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.mutation_probability",
-                "ga_params.mutation_probability must be in [0.0, 1.0]");
-        }
-        if (context.ga_config.hpwl_weight < 0.0 || context.ga_config.area_weight < 0.0 ||
-            (context.ga_config.hpwl_weight + context.ga_config.area_weight) <= 0.0) {
-            throw core::CadException(
-                core::ErrorCode::VALIDATION_INVALID_GA_CONFIG,
-                "validation",
-                "ga_params.fitness_weights",
-                "ga_params.fitness_weights must be non-negative and sum to > 0");
+            config.hpwl_weight = hpwl.value_or(config.hpwl_weight);
+            config.area_weight = area.value_or(config.area_weight);
         }
     }
 
+    if (ga.contains("selection_method")) {
+        const auto& value = ga["selection_method"];
+        if (!value.is_string()) {
+            errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "ga_params.selection_method",
+                "Selection method must be a string"});
+        } else if (value == "roulette") {
+            config.selection = core::SelectionMethod::ROULETTE;
+        } else if (value == "tournament") {
+            config.selection = core::SelectionMethod::TOURNAMENT;
+        } else {
+            errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", "ga_params.selection_method",
+                "Unknown selection method: " + value.get<std::string>()});
+        }
+    }
+    if (ga.contains("crossover_type")) {
+        const auto& value = ga["crossover_type"];
+        if (!value.is_string()) {
+            errors.push_back({ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "ga_params.crossover_type",
+                "Crossover type must be a string"});
+        } else if (value == "pmx" || value == "partially_mapped_crossover") {
+            config.crossover = core::CrossoverType::PARTIALLY_MAPPED_CROSSOVER;
+        } else if (value == "sequence_pair" || value == "ox" || value == "order_crossover") {
+            config.crossover = core::CrossoverType::ORDER_CROSSOVER;
+        } else {
+            errors.push_back({ErrorCode::VALIDATION_INVALID_GA_CONFIG, "validation", "ga_params.crossover_type",
+                "Unknown crossover type: " + value.get<std::string>()});
+        }
+    }
 }
 
 } // namespace
@@ -493,10 +383,7 @@ void parse_ga_params(const nlohmann::json& root, core::InputContext& context) {
 core::InputContext JsonIO::parse_input_file(const std::string& filepath) {
     std::ifstream file(filepath, std::ios::binary);
     if (!file.is_open()) {
-        throw core::CadException(
-            core::ErrorCode::IO_FILE_OPEN,
-            "io",
-            "input",
+        throw core::CadException(ErrorCode::IO_FILE_OPEN, "io", "input",
             "Cannot open input JSON file: " + filepath);
     }
 
@@ -510,10 +397,7 @@ core::InputContext JsonIO::parse_input_file(const std::string& filepath) {
     }
 
     if (file.bad()) {
-        throw core::CadException(
-            core::ErrorCode::IO_FILE_READ,
-            "io",
-            "input",
+        throw core::CadException(ErrorCode::IO_FILE_READ, "io", "input",
             "I/O error while reading input JSON file: " + filepath);
     }
 
@@ -523,30 +407,28 @@ core::InputContext JsonIO::parse_input_file(const std::string& filepath) {
 core::InputContext JsonIO::parse_input_string(const std::string& json_str) {
     validate_json_limits(json_str);
 
-    nlohmann::json root;
+    Json root;
     try {
-        root = nlohmann::json::parse(json_str);
-    } catch (const std::exception& e) {
-        throw core::CadException(
-            core::ErrorCode::JSON_SYNTAX_ERROR,
-            "schema",
-            "input",
+        root = Json::parse(json_str);
+    } catch (const Json::exception& e) {
+        throw core::CadException(ErrorCode::JSON_SYNTAX_ERROR, "schema", "input",
             std::string("JSON parse error: ") + e.what());
     }
 
     if (!root.is_object()) {
-        throw core::CadException(
-            core::ErrorCode::SCHEMA_TYPE_MISMATCH,
-            "schema",
-            "root",
+        throw core::CadException(ErrorCode::SCHEMA_TYPE_MISMATCH, "schema", "root",
             "Root JSON value must be an object");
     }
 
     core::InputContext context;
-    parse_design(root, context);
-    parse_blocks(root, context); // Цепи используют индексы, присвоенные блокам здесь.
-    parse_nets(root, context);
-    parse_ga_params(root, context);
+    Errors errors;
+    const auto chip_rotation = parse_design(root, context.chip, errors);
+    const bool blocks_available = parse_blocks(root, context, chip_rotation, errors);
+    parse_nets(root, context, blocks_available, errors);
+    parse_ga_params(root, context.ga_config, errors);
+    if (!errors.empty()) {
+        throw core::CadException(std::move(errors));
+    }
     return context;
 }
 
